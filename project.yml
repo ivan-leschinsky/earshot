@@ -1,0 +1,47 @@
+name: Earshot
+options:
+  bundleIdPrefix: one.vano
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+packages:
+  EarshotKit:
+    path: EarshotKit
+targets:
+  Earshot:
+    type: application
+    platform: macOS
+    sources:
+      - Earshot
+    dependencies:
+      - package: EarshotKit
+        product: EarshotKit
+    info:
+      path: Earshot/Info.plist
+      properties:
+        CFBundleDisplayName: Earshot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSMicrophoneUsageDescription: Earshot слушает микрофон и локально превращает речь в текст. Звук не покидает Mac и не сохраняется.
+        NSAudioCaptureUsageDescription: Earshot слушает системный звук (собеседников в звонках) и локально превращает речь в текст. Звук не покидает Mac и не сохраняется.
+    entitlements:
+      path: Earshot/Earshot.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: one.vano.Earshot
+        PRODUCT_NAME: Earshot
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "6.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Development
+        DEVELOPMENT_TEAM: 
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        DEAD_CODE_STRIPPING: YES
