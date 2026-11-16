@@ -26,6 +26,7 @@ struct MenuView: View {
         }
         .padding(14)
         .frame(width: 340)
+        .onAppear { model.refreshPermissions() }
     }
 
     private var header: some View {
@@ -128,7 +129,9 @@ private struct SourceRow: View {
             if let problem = model.captureProblems[source] {
                 HStack {
                     Text(problem).font(.caption).foregroundStyle(.red)
-                    Button("Разрешить…") { PrivacySettings.open(source) }.controlSize(.small)
+                    if model.blocked.contains(source) {
+                        Button("Разрешить…") { model.requestPermission(source) }.controlSize(.small)
+                    }
                 }
             }
         }

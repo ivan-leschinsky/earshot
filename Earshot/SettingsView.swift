@@ -4,12 +4,14 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage("settingsTab") private var tab = "general"
+
     var body: some View {
-        TabView {
-            Tab("Основные", systemImage: "gearshape") { GeneralSettings() }
-            Tab("Распознавание", systemImage: "waveform") { SpeechSettings() }
-            Tab("Ассистент", systemImage: "sparkles") { AssistantSettings() }
-            Tab("Данные", systemImage: "externaldrive") { DataSettings() }
+        TabView(selection: $tab) {
+            Tab("Основные", systemImage: "gearshape", value: "general") { GeneralSettings() }
+            Tab("Распознавание", systemImage: "waveform", value: "speech") { SpeechSettings() }
+            Tab("Ассистент", systemImage: "sparkles", value: "assistant") { AssistantSettings() }
+            Tab("Данные", systemImage: "externaldrive", value: "data") { DataSettings() }
         }
         .frame(width: 580, height: 560)
     }
@@ -27,6 +29,15 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                PermissionRow(source: .microphone)
+                PermissionRow(source: .system)
+            } header: {
+                Text("Разрешения")
+            } footer: {
+                Text("Без них Earshot ничего не слышит. Звук не покидает Mac и не сохраняется.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 Toggle("Запускать при входе в систему", isOn: launchAtLogin)
                 if loginStatus == .requiresApproval {
@@ -51,11 +62,6 @@ private struct GeneralSettings: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 Toggle("Системный звук (собеседники в звонках)", isOn: $systemOn)
-                HStack {
-                    Text("Если индикатор системного звука стоит на месте во время звонка, проверьте разрешение.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Разрешения…") { PrivacySettings.open(.system) }.controlSize(.small)
-                }
             }
             Section("Рабочий день") {
                 Picker("Начало", selection: $workdayStart) {
@@ -80,6 +86,64 @@ private struct GeneralSettings: View {
                 loginError = error.localizedDescription
             }
             loginStatus = SMAppService.mainApp.status
+        }
+    }
+}
+
+/// Access to one source: state at a glance and the one button that fixes it.
+private struct PermissionRow: View {
+    @Environment(AppModel.self) private var model
+    let source: Source
+
+    var body: some View {
+        let state = model.permissions[source] ?? Permissions.state(source)
+        LabeledContent {
+            HStack(spacing: 10) {
+                Label(Self.title(state), systemImage: Self.symbol(state))
+                    .foregroundStyle(Self.color(state))
+                switch state {
+                case .granted: EmptyView()
+                case .notAsked: Button("Запросить") { model.requestPermission(source) }
+                case .denied, .unknown: Button("Открыть настройки") { PrivacySettings.open(source) }
+                }
+            }
+            .controlSize(.small)
+        } label: {
+            Label(source == .microphone ? "Микрофон" : "Запись системного звука", systemImage: source.symbol)
+        }
+        // Access can change in System Settings at any time; poll while this row is on screen.
+        .task {
+            while !Task.isCancelled {
+                model.refreshPermissions()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    static func title(_ state: PermissionState) -> String {
+        switch state {
+        case .granted: "Разрешено"
+        case .denied: "Запрещено"
+        case .notAsked: "Не запрошено"
+        case .unknown: "Не удалось проверить"
+        }
+    }
+
+    static func symbol(_ state: PermissionState) -> String {
+        switch state {
+        case .granted: "checkmark.circle.fill"
+        case .denied: "xmark.octagon.fill"
+        case .notAsked: "questionmark.circle.fill"
+        case .unknown: "questionmark.circle"
+        }
+    }
+
+    static func color(_ state: PermissionState) -> Color {
+        switch state {
+        case .granted: .green
+        case .denied: .red
+        case .notAsked: .orange
+        case .unknown: .secondary
         }
     }
 }
@@ -189,6 +253,11 @@ private struct AssistantSettings: View {
         Form {
             Section {
                 TextField("Эндпоинт", text: $baseURL, prompt: Text(DefaultsValue.llmBaseURL))
+                if let host = remoteHost {
+                    Label("Эндпоинт не на этом Mac: текст окна, о котором вы спрашиваете, уйдёт на \(host).",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 HStack {
                     Text("Готовые:").foregroundStyle(.secondary)
                     Button("Ollama") { baseURL = "http://localhost:11434/v1" }
@@ -232,6 +301,13 @@ private struct AssistantSettings: View {
         }
         .formStyle(.grouped)
         .task(id: baseURL) { await refresh() }
+    }
+
+    /// Host of the endpoint when it is outside this Mac and the local network (ADR-0008).
+    private var remoteHost: String? {
+        guard let host = URL(string: baseURL)?.host()?.lowercased() else { return nil }
+        let local = ["localhost", "127.0.0.1", "::1"].contains(host) || host.hasSuffix(".local")
+        return local ? nil : host
     }
 
     private func refresh() async {

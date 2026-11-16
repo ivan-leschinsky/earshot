@@ -1,4 +1,3 @@
-import AVFoundation
 import EarshotKit
 import FluidAudio
 import Foundation
@@ -84,6 +83,8 @@ final class AppModel {
     /// Utterances of `day`, oldest first, updated live.
     private(set) var today: [Utterance] = []
     private(set) var captureProblems: [Source: String] = [:]
+    /// Access to each source; refreshed by `refreshPermissions()`.
+    private(set) var permissions: [Source: PermissionState] = [:]
     private(set) var microphoneName: String?
     var page: Page? = .ask
     var answers: [Answer] = []
@@ -110,6 +111,9 @@ final class AppModel {
     private var applied: EngineSettings?
     private var appliedRetention: Int?
     private var askTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    /// Sources not started because access is missing.
+    private(set) var blocked: Set<Source> = []
 
     /// Settings that need the capture or the pipeline rebuilt.
     private struct EngineSettings: Equatable {
@@ -140,6 +144,12 @@ final class AppModel {
         }
         settingsChanged()
         Task { await reloadToday() }
+        #if DEBUG
+        // Screenshots without clicking: open a page or ask right away.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["EARSHOT_PAGE"] == "feed" { page = .day(day) }
+        if let question = environment["EARSHOT_ASK"] { ask(question, window: .lastMinutes(60)) }
+        #endif
     }
 
     func togglePause() {
@@ -174,6 +184,8 @@ final class AppModel {
     private func reconfigure() async {
         let settings = EngineSettings(defaults)
         applied = settings
+        retryTask?.cancel()
+        retryTask = nil
         microphone?.stop()
         microphone = nil
         system?.stop()
@@ -184,6 +196,7 @@ final class AppModel {
             await old.finish()
         }
         captureProblems = [:]
+        blocked = []
         guard !isPaused else {
             engine = .paused
             return
@@ -230,42 +243,86 @@ final class AppModel {
     }
 
     private func startCapture(_ settings: EngineSettings) async {
+        if settings.microphone { await start(.microphone, settings) }
+        if settings.system { await start(.system, settings) }
+        if captureProblems.keys.contains(where: { !blocked.contains($0) }) { retryCapture(settings) }
+    }
+
+    /// Starts one source and records why it could not start.
+    private func start(_ source: Source, _ settings: EngineSettings) async {
+        captureProblems[source] = nil
+        guard await allowed(source) else {
+            captureProblems[source] =
+                source == .microphone ? "Нет доступа к микрофону" : "Нет доступа к записи системного звука"
+            blocked.insert(source)
+            return
+        }
         let router = router
-        if settings.microphone {
-            if await microphoneAllowed() {
-                let capture = MicrophoneCapture(deviceSetting: settings.microphoneUID) { samples, start in
-                    router.feed(samples, from: .microphone, start: start)
-                }
-                do {
-                    try capture.start()
-                    microphone = capture
-                } catch {
-                    captureProblems[.microphone] = error.localizedDescription
-                }
+        let feed: @Sendable ([Float], Date) -> Void = { router.feed($0, from: source, start: $1) }
+        do {
+            switch source {
+            case .microphone:
+                let capture = microphone ?? MicrophoneCapture(deviceSetting: settings.microphoneUID, onSamples: feed)
+                microphone = capture
                 let id = AudioDevices.resolveInput(settings.microphoneUID)
                 microphoneName = AudioDevices.inputs().first { $0.id == id }?.name
-            } else {
-                captureProblems[.microphone] = "Нет доступа к микрофону"
-            }
-        }
-        if settings.system {
-            let capture = SystemAudioCapture { samples, start in
-                router.feed(samples, from: .system, start: start)
-            }
-            do {
                 try capture.start()
+            case .system:
+                let capture = system ?? SystemAudioCapture(onSamples: feed)
                 system = capture
-            } catch {
-                captureProblems[.system] = error.localizedDescription
+                try capture.start()
+            }
+        } catch {
+            captureProblems[source] = "Не удалось запустить: \(error.localizedDescription)"
+            log.error("\(source.rawValue, privacy: .public) capture failed: \(error)")
+        }
+    }
+
+    /// Core Audio sometimes refuses to start for a while (coreaudiod out of locked memory: 'what').
+    /// Failed sources are retried after 2, 4, … 64 s; the working one keeps running.
+    private func retryCapture(_ settings: EngineSettings) {
+        retryTask?.cancel()
+        retryTask = Task {
+            for attempt in 0..<6 {
+                try? await Task.sleep(for: .seconds(2 << attempt))
+                guard !Task.isCancelled else { return }
+                let failed = captureProblems.keys.filter { !blocked.contains($0) }
+                guard !failed.isEmpty else { return }
+                log.info("Retrying capture: \(failed.map(\.rawValue), privacy: .public)")
+                for source in failed { await start(source, settings) }
             }
         }
     }
 
-    private func microphoneAllowed() async -> Bool {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: true
-        case .notDetermined: await AVCaptureDevice.requestAccess(for: .audio)
-        default: false
+    /// Asks once if the owner was never asked; false when access is denied.
+    private func allowed(_ source: Source) async -> Bool {
+        let granted: Bool
+        switch Permissions.state(source) {
+        case .granted, .unknown: granted = true
+        case .notAsked: granted = await Permissions.request(source)
+        case .denied: granted = false
+        }
+        refreshPermissions()
+        return granted
+    }
+
+    /// Re-reads access; restarts listening when a source that was blocked is allowed now.
+    func refreshPermissions() {
+        for source in Source.allCases {
+            permissions[source] = Permissions.state(source)
+        }
+        if blocked.contains(where: { permissions[$0] == .granted }), restartTask == nil { restart() }
+    }
+
+    /// The "Разрешить" button: the system prompt if never asked, otherwise the privacy pane.
+    func requestPermission(_ source: Source) {
+        guard Permissions.state(source) == .notAsked else {
+            PrivacySettings.open(source)
+            return
+        }
+        Task {
+            _ = await Permissions.request(source)
+            refreshPermissions()
         }
     }
 
@@ -351,7 +408,8 @@ final class AppModel {
 
     func endpoint() async throws -> LLMEndpoint {
         try await LLMEndpoint.resolve(
-            baseURL: defaults.llmBaseURL, model: defaults.llmModel, apiKey: Keychain.read(Keychain.llmAPIKeyAccount))
+            baseURL: defaults.llmBaseURL, model: defaults.llmModel, apiKey: Keychain.read(Keychain.llmAPIKeyAccount),
+            contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
     }
 
     private func run(_ id: UUID, question: String, window: TimeWindow) async {
