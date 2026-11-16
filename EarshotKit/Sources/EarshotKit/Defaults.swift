@@ -34,6 +34,9 @@ public enum DefaultsKey {
     public static let llmBaseURL = "llmBaseURL"
     public static let llmModel = "llmModel"
     public static let llmContextTokens = "llmContextTokens"
+    /// Summary of the workday as a notification at its end; the day it was last sent ("2026-11-16").
+    public static let workdaySummary = "workdaySummary"
+    public static let lastWorkdaySummary = "lastWorkdaySummary"
     public static let workdayStartHour = "workdayStartHour"
     public static let workdayEndHour = "workdayEndHour"
 }
@@ -75,6 +78,7 @@ public enum DefaultsValue {
             DefaultsKey.llmBaseURL: llmBaseURL,
             DefaultsKey.llmModel: "",
             DefaultsKey.llmContextTokens: llmContextTokens,
+            DefaultsKey.workdaySummary: true,
             DefaultsKey.workdayStartHour: workdayStartHour,
             DefaultsKey.workdayEndHour: workdayEndHour,
         ])

@@ -137,7 +137,8 @@ public struct Assistant: Sendable {
         Для каждой строки найди:
         - addressed: имена людей, к которым говорящий обращается по имени («Маша, ты успеешь?», «Hi Daniel»), \
         в том виде, как они написаны;
-        - self: имя, которым говорящий называет себя («это Марина», «меня зовут Олег», «I'm Anna»), иначе null.
+        - self: имя, которым говорящий называет себя («это Марина», «я тоже подключусь, это Света из \
+        маркетинга», «меня зовут Олег», «I'm Anna», «Anna here»), иначе null.
 
         Ничего не додумывай: только имена, которые есть в тексте. Ответь только JSON-массивом без пояснений, \
         по объекту на строку, где есть хоть одно имя: [{"n": 1, "addressed": ["Daniel"], "self": null}]. Если имён \
@@ -192,7 +193,8 @@ public struct Assistant: Sendable {
                 spelling[own.lowercased()] = own
                 score[line.speaker, default: [:]][own.lowercased(), default: 0] += 5
             }
-            for name in line.mentions.addressed {
+            // A model sometimes lists the speaker's own name as an address too.
+            for name in line.mentions.addressed where name.lowercased() != line.mentions.own?.lowercased() {
                 let key = name.lowercased()
                 spelling[key] = spelling[key] ?? name
                 addressedBy[line.speaker, default: []].insert(key)

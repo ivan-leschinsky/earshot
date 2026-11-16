@@ -2,6 +2,7 @@ import AppKit
 import EarshotKit
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 struct SettingsView: View {
     @AppStorage("settingsTab") private var tab = "general"
@@ -366,6 +367,9 @@ private struct AssistantSettings: View {
     @State private var listError: String?
     @State private var check: (ok: Bool, text: String)?
     @State private var checking = false
+    @AppStorage(DefaultsKey.workdaySummary) private var workdaySummary = true
+    @AppStorage(DefaultsKey.workdayEndHour) private var workdayEnd = DefaultsValue.workdayEndHour
+    @State private var notifications: UNAuthorizationStatus?
 
     var body: some View {
         Form {
@@ -420,8 +424,23 @@ private struct AssistantSettings: View {
                 Text("Реплики уходят только на этот эндпоинт и только когда вы задаёте вопрос. С Ollama или LM Studio на этом Mac всё остаётся локально.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section {
+                Toggle("Саммари рабочего дня в \(String(format: "%02d:00", workdayEnd % 24))", isOn: $workdaySummary)
+                if workdaySummary, notifications == .denied {
+                    HStack {
+                        Text("Уведомления Earshot выключены в системе.").font(.caption).foregroundStyle(.red)
+                        Button("Открыть настройки") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=one.vano.Earshot")!)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Text("В конце рабочего дня (время в «Основных») ассистент делает саммари и присылает уведомление; клик открывает ответ. Если Mac спал, саммари придёт после пробуждения в тот же день.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .task(id: workdaySummary) { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
         .task(id: baseURL) { await refresh() }
     }
 

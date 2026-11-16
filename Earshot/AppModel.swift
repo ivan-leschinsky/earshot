@@ -1,8 +1,10 @@
+import AppKit
 import EarshotKit
 import FluidAudio
 import Foundation
 import Observation
 import Synchronization
+import UserNotifications
 import os
 
 /// Hands live audio to the current pipeline and keeps the last level per source for the meters.
@@ -164,6 +166,8 @@ final class AppModel {
     private var labeledSinceGuess = 0
     private var lastGuess: Date?
     private var guessTask: Task<Void, Never>?
+    private var summaryTask: Task<Void, Never>?
+    private var appliedSummary: [Int]?
     /// Sources not started because access is missing.
     private(set) var blocked: Set<Source> = []
 
@@ -221,6 +225,11 @@ final class AppModel {
         if let speakers, appliedVoice.map({ $0.threshold != voice.threshold || $0.voice != voice.voice }) ?? true {
             appliedVoice = voice
             Task { await speakers.update(threshold: Float(voice.threshold), ownerVoice: voice.voice) }
+        }
+        let summary = [defaults.bool(forKey: DefaultsKey.workdaySummary) ? 1 : 0, defaults.workdayHours.upperBound]
+        if summary != appliedSummary {
+            appliedSummary = summary
+            scheduleWorkdaySummary()
         }
         let retention = [DefaultsKey.retentionDays, DefaultsKey.audioRetentionDays].map(defaults.integer(forKey:))
         if retention != appliedRetention {
@@ -651,6 +660,62 @@ final class AppModel {
             if !Task.isCancelled { update { $0.error = error.localizedDescription } }
         }
         update { $0.status = nil }
+    }
+
+    // MARK: - Workday summary
+
+    /// At the end of the workday (or on wake/launch later that day): a summary as a notification.
+    private func scheduleWorkdaySummary() {
+        summaryTask?.cancel()
+        guard defaults.bool(forKey: DefaultsKey.workdaySummary) else { return }
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        summaryTask = Task {
+            let calendar = Calendar.current
+            while !Task.isCancelled {
+                let now = Date()
+                let today = calendar.startOfDay(for: now)
+                let end = calendar.date(byAdding: .hour, value: defaults.workdayHours.upperBound, to: today)!
+                if now >= end, defaults.string(forKey: DefaultsKey.lastWorkdaySummary) != SpeakerNames.dayName(today) {
+                    await sendWorkdaySummary(day: today)
+                }
+                let next = now < end ? end : calendar.date(byAdding: .day, value: 1, to: end)!
+                // ContinuousClock: the wait includes sleep, so a summary missed while asleep comes on wake.
+                try? await Task.sleep(for: .seconds(max(30, next.timeIntervalSinceNow + 1)))
+            }
+        }
+    }
+
+    private func sendWorkdaySummary(day: Date) async {
+        defaults.set(SpeakerNames.dayName(day), forKey: DefaultsKey.lastWorkdaySummary)
+        let window = TimeWindow.workday
+        let utterances = await store.utterances(in: window.interval(workdayHours: defaults.workdayHours))
+        guard utterances.count >= 3 else { return }
+        let answer = Answer(question: "Саммари рабочего дня", window: window.title)
+        answers.append(answer)
+        await run(answer.id, question: Self.templates[0].question, window: window)
+        guard let result = answers.first(where: { $0.id == answer.id }), result.error == nil, !result.text.isEmpty
+        else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Саммари рабочего дня"
+        content.body = String(result.text.replacingOccurrences(of: "**", with: "").prefix(400))
+        content.userInfo = ["page": "ask"]
+        let request = UNNotificationRequest(identifier: "workday-summary", content: content, trigger: nil)
+        do { try await UNUserNotificationCenter.current().add(request) } catch { log.error("Notification failed: \(error)") }
+    }
+
+    // MARK: - Dock
+
+    private var openWindows = 0
+
+    /// Earshot shows in the Dock and Cmd-Tab while one of its windows is open, and hides again after.
+    func windowOpened() {
+        openWindows += 1
+        NSApp.setActivationPolicy(.regular)
+    }
+
+    func windowClosed() {
+        openWindows = max(0, openWindows - 1)
+        if openWindows == 0 { NSApp.setActivationPolicy(.accessory) }
     }
 
     // MARK: - Speech models

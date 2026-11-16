@@ -116,6 +116,15 @@ import Testing
         ]
         #expect(Assistant.inferNames(dialog, ownerNames: "Иван, Ivan")
             == ["Собеседник 1": "Samantha", "Собеседник 2": "Daniel", "Собеседник 3": "Марина"])
+        // A model may list a self-introduction as an address too: the introduction wins.
+        let svetlana: [(String, Assistant.Mentions)] = [
+            ("Я", .init(addressed: ["Олег"])),
+            ("Собеседник 1", .init(addressed: ["Иван"])),
+            ("Собеседник 2", .init(addressed: ["Света"], own: "Света")),
+            ("Я", .init(addressed: ["Света", "Олег"])),
+            ("Собеседник 1", .init()),
+        ]
+        #expect(Assistant.inferNames(svetlana, ownerNames: "Иван, Ivan") == ["Собеседник 1": "Олег", "Собеседник 2": "Света"])
         // The owner's name is never given to someone else; a lone mention with no reply names nobody.
         #expect(Assistant.inferNames([("Собеседник 1", .init(addressed: ["Иван"])), ("Я", .init())], ownerNames: "Иван") == [:])
         #expect(Assistant.parseMentions(#"[{"n": 2, "addressed": ["Olga"], "self": null}, {"n": 3, "self": "Пётр"}]"#, count: 3)

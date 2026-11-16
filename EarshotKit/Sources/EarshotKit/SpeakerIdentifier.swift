@@ -141,7 +141,8 @@ public struct SpeakerNames: Codable, Sendable, Equatable {
         }
     }
 
-    static func dayName(_ day: Date) -> String {
+    /// "2026-11-16": the local day as file names use it.
+    public static func dayName(_ day: Date) -> String {
         day.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 import EarshotKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct EarshotApp: App {
@@ -17,18 +18,18 @@ struct EarshotApp: App {
         MenuBarExtra {
             MenuView().environment(model)
         } label: {
-            MenuBarLabel(symbol: menuBarSymbol)
+            MenuBarLabel(symbol: menuBarSymbol).environment(model)
         }
         .menuBarExtraStyle(.window)
 
         Window("Earshot", id: "main") {
-            MainWindow().environment(model)
+            MainWindow().environment(model).showsInDock(model)
         }
         .defaultSize(width: 920, height: 640)
         .defaultLaunchBehavior(.suppressed)
 
         Settings {
-            SettingsView().environment(model)
+            SettingsView().environment(model).showsInDock(model)
         }
 
         #if DEBUG
@@ -50,11 +51,34 @@ struct EarshotApp: App {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
     /// Launching Earshot again (Finder, Spotlight, `open`) while it runs shows the main window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         NotificationCenter.default.post(name: .showMainWindow, object: nil)
         return true
+    }
+
+    /// Clicking the workday summary opens it in "Спросить".
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await MainActor.run {
+            NotificationCenter.default.post(name: .showMainWindow, object: nil, userInfo: ["page": "ask"])
+        }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+}
+
+extension View {
+    func showsInDock(_ model: AppModel) -> some View {
+        onAppear { model.windowOpened() }.onDisappear { model.windowClosed() }
     }
 }
 
@@ -65,12 +89,14 @@ extension Notification.Name {
 /// The status bar icon. It lives as long as the app, so it also opens windows on request.
 private struct MenuBarLabel: View {
     let symbol: String
+    @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Image(systemName: symbol)
-            .onReceive(NotificationCenter.default.publisher(for: .showMainWindow)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .showMainWindow)) { notification in
+                if notification.userInfo?["page"] as? String == "ask" { model.page = .ask }
                 NSApp.activate()
                 openWindow(id: "main")
             }
