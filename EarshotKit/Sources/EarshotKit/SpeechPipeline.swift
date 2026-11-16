@@ -28,7 +28,8 @@ public final class SpeechPipeline: Sendable {
         }
     }
 
-    public typealias Handler = @Sendable (Utterance) async -> Void
+    /// The utterance and the 16 kHz samples it was recognized from.
+    public typealias Handler = @Sendable (Utterance, [Float]) async -> Void
 
     private let inputs: [Source: AsyncStream<([Float], Date)>.Continuation]
     private let workers: [Task<Void, Never>]
@@ -90,7 +91,8 @@ public final class SpeechPipeline: Sendable {
                 await onUtterance(
                     Utterance(
                         start: phrase.start, end: phrase.end, source: source, lang: LanguageHint.detect(text),
-                        text: text))
+                        text: text),
+                    phrase.samples)
             } catch {
                 log.error("Transcription failed (\(source.rawValue, privacy: .public)): \(error)")
             }

@@ -122,6 +122,7 @@ final class AppModel {
     var isAsking: Bool { askingID != nil }
 
     let store = TranscriptStore()
+    let clips = AudioClipStore()
     let router = AudioRouter()
     private let transcriber = Transcriber()
     private let defaults = UserDefaults.standard
@@ -133,7 +134,7 @@ final class AppModel {
     private var restartTask: Task<Void, Never>?
     private var restartPending = false
     private var applied: EngineSettings?
-    private var appliedRetention: Int?
+    private var appliedRetention: [Int]?
     private var askTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var callWatch: Task<Void, Never>?
@@ -188,7 +189,7 @@ final class AppModel {
 
     private func settingsChanged() {
         if EngineSettings(defaults) != applied { restart() }
-        let retention = defaults.integer(forKey: DefaultsKey.retentionDays)
+        let retention = [DefaultsKey.retentionDays, DefaultsKey.audioRetentionDays].map(defaults.integer(forKey:))
         if retention != appliedRetention {
             appliedRetention = retention
             purge()
@@ -244,10 +245,14 @@ final class AppModel {
         guard let vad else { return }
 
         let store = store
+        let clips = clips
         let log = log
         let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: settings.pipeline) {
-            [weak self] utterance in
+            [weak self] utterance, samples in
             do { try await store.append(utterance) } catch { log.error("Saving utterance failed: \(error)") }
+            if UserDefaults.standard.bool(forKey: DefaultsKey.keepAudio) {
+                do { try clips.save(samples, for: utterance) } catch { log.error("Saving audio failed: \(error)") }
+            }
             await self?.received(utterance)
         }
         self.pipeline = pipeline
@@ -406,6 +411,7 @@ final class AppModel {
 
     func delete(_ utterance: Utterance) async {
         do { try await store.delete(utterance) } catch { log.error("Delete failed: \(error)") }
+        clips.delete(utterance)
         today.removeAll { $0.id == utterance.id }
     }
 
@@ -413,24 +419,34 @@ final class AppModel {
     func forget(minutes: Int) async {
         let now = Date()
         let interval = DateInterval(start: now.addingTimeInterval(-Double(minutes) * 60), end: now)
+        for utterance in await store.utterances(in: interval) { clips.delete(utterance) }
         do { try await store.delete(in: interval) } catch { log.error("Forget failed: \(error)") }
         today.removeAll { interval.contains($0.start) }
     }
 
     func deleteDay(_ day: Date) async {
         do { try await store.delete(in: Self.interval(of: day)) } catch { log.error("Delete day failed: \(error)") }
+        clips.delete(day: day)
         if day == self.day { today = [] }
     }
 
     func deleteAll() async {
         do { try await store.deleteAll() } catch { log.error("Delete all failed: \(error)") }
+        clips.deleteAll()
         today = []
     }
 
     private func purge() {
         let days = defaults.integer(forKey: DefaultsKey.retentionDays)
+        let audioDays = defaults.integer(forKey: DefaultsKey.audioRetentionDays)
+        // Sound without its text can't be found in the feed: never keep it longer than the text (0 = forever).
+        let clipDays = [days, audioDays].filter { $0 > 0 }.min() ?? 0
         let store = store
-        Task { try? await store.purge(keepingDays: days) }
+        let clips = clips
+        Task {
+            try? await store.purge(keepingDays: days)
+            try? clips.purge(keepingDays: clipDays)
+        }
     }
 
     // MARK: - Questions

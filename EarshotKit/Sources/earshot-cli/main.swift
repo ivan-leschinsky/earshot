@@ -59,7 +59,7 @@ case "transcribe":
         let samples = try AudioConverter().resampleAudioFile(path: path)
         // Pretend the file is being recorded right now, ending at this moment.
         let fileStart = Date().addingTimeInterval(-Double(samples.count) / 16_000)
-        let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: .init()) { utterance in
+        let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: .init()) { utterance, _ in
             print("[\(utterance.start.formatted(time))-\(utterance.end.formatted(time))] \(utterance.lang ?? "--") \(utterance.text)")
             try? await store?.append(utterance)
         }

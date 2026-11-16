@@ -370,8 +370,12 @@ private struct AssistantSettings: View {
 private struct DataSettings: View {
     @Environment(AppModel.self) private var model
     @AppStorage(DefaultsKey.retentionDays) private var retention = DefaultsValue.retentionDays
+    @AppStorage(DefaultsKey.keepAudio) private var keepAudio = false
+    @AppStorage(DefaultsKey.audioRetentionDays) private var audioRetention = DefaultsValue.audioRetentionDays
     @State private var size: Int64 = 0
+    @State private var audioSize: Int64 = 0
     @State private var confirm = false
+    @State private var confirmAudio = false
 
     var body: some View {
         Form {
@@ -396,22 +400,54 @@ private struct DataSettings: View {
                 }
             }
             Section {
-                Text("Звук не сохраняется никогда. На диск попадает только распознанный текст, по одному файлу JSONL на день.")
+                Toggle("Сохранять звук фраз", isOn: $keepAudio)
+                Picker("Хранить звук", selection: $audioRetention) {
+                    Text("1 день").tag(1)
+                    Text("7 дней").tag(7)
+                    Text("30 дней").tag(30)
+                    Text("Пока хранится текст").tag(0)
+                }
+                .disabled(!keepAudio)
+                LabeledContent("Занимает", value: audioSize.formatted(.byteCount(style: .file)))
+                HStack {
+                    Button("Показать в Finder") { reveal(EarshotPaths.audio) }
+                    Spacer()
+                    Button("Удалить весь звук…", role: .destructive) { confirmAudio = true }
+                        .disabled(audioSize == 0)
+                }
+            } header: {
+                Text("Звук")
+            } footer: {
+                Text(keepAudio
+                    ? "Сохраняется только звук фраз с речью, которые попали в ленту: AAC, около 4 КБ на секунду речи. Послушать можно кнопкой ▶ в ленте. Звук удаляется вместе со своей репликой и не хранится дольше текста."
+                    : "Звук не сохраняется: на диск попадает только распознанный текст, по одному файлу JSONL на день.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog("Удалить весь сохранённый звук?", isPresented: $confirmAudio) {
+            Button("Удалить", role: .destructive) {
+                model.clips.deleteAll()
+                audioSize = model.clips.sizeOnDisk()
+            }
+        } message: {
+            Text("Текст реплик останется. Это нельзя отменить.")
+        }
         .confirmationDialog("Удалить все реплики?", isPresented: $confirm) {
             Button("Удалить", role: .destructive) {
                 Task {
                     await model.deleteAll()
                     size = await model.store.sizeOnDisk()
+                    audioSize = model.clips.sizeOnDisk()
                 }
             }
         } message: {
-            Text("Это нельзя отменить.")
+            Text("Вместе с текстом удалится и сохранённый звук. Это нельзя отменить.")
         }
-        .task { size = await model.store.sizeOnDisk() }
+        .task {
+            size = await model.store.sizeOnDisk()
+            audioSize = model.clips.sizeOnDisk()
+        }
     }
 }
 

@@ -20,6 +20,9 @@ public enum DefaultsKey {
     public static let minMicLevel = "minMicLevel"
     public static let echoFilter = "echoFilter"
     public static let retentionDays = "retentionDays"
+    /// Keep the sound of utterances (ADR-0016) and for how many days (0 = as long as the text).
+    public static let keepAudio = "keepAudio"
+    public static let audioRetentionDays = "audioRetentionDays"
 
     public static let llmBaseURL = "llmBaseURL"
     public static let llmModel = "llmModel"
@@ -35,6 +38,7 @@ public enum DefaultsValue {
     public static let silenceSeconds = 0.8
     public static let minMicLevel = -50.0
     public static let retentionDays = 30
+    public static let audioRetentionDays = 7
     public static let workdayStartHour = 9
     public static let workdayEndHour = 19
 
@@ -53,6 +57,8 @@ public enum DefaultsValue {
             DefaultsKey.minMicLevel: minMicLevel,
             DefaultsKey.echoFilter: true,
             DefaultsKey.retentionDays: retentionDays,
+            DefaultsKey.keepAudio: false,
+            DefaultsKey.audioRetentionDays: audioRetentionDays,
             DefaultsKey.llmBaseURL: llmBaseURL,
             DefaultsKey.llmModel: "",
             DefaultsKey.llmContextTokens: llmContextTokens,
@@ -92,4 +98,5 @@ public enum EarshotPaths {
     }
     public static var models: URL { root.appending(path: "Models", directoryHint: .isDirectory) }
     public static var transcripts: URL { root.appending(path: "Transcripts", directoryHint: .isDirectory) }
+    public static var audio: URL { root.appending(path: "Audio", directoryHint: .isDirectory) }
 }

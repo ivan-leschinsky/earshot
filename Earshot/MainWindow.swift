@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import EarshotKit
 import SwiftUI
@@ -36,12 +37,35 @@ struct MainWindow: View {
     }
 }
 
+/// Plays saved phrase audio, one clip at a time.
+@MainActor @Observable
+final class ClipPlayer: NSObject, AVAudioPlayerDelegate {
+    private(set) var playingID: UUID?
+    private var player: AVAudioPlayer?
+
+    func toggle(_ utterance: Utterance, url: URL) {
+        player?.stop()
+        guard playingID != utterance.id else {
+            playingID = nil
+            return
+        }
+        player = try? AVAudioPlayer(contentsOf: url)
+        player?.delegate = self
+        playingID = player?.play() == true ? utterance.id : nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in self.playingID = nil }
+    }
+}
+
 /// The feed of one day.
 private struct DayView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(DefaultsKey.echoFilter) private var echoFilter = true
     let day: Date
     @State private var stored: [Utterance] = []
+    @State private var player = ClipPlayer()
     @State private var search = ""
     @State private var confirmDelete = false
 
@@ -57,7 +81,17 @@ private struct DayView: View {
         let items = shown
         ScrollViewReader { proxy in
             List(items) { utterance in
-                UtteranceRow(utterance: utterance)
+                HStack(alignment: .firstTextBaseline) {
+                    UtteranceRow(utterance: utterance)
+                    if model.clips.exists(utterance) {
+                        let playing = player.playingID == utterance.id
+                        Button(playing ? "Стоп" : "Слушать", systemImage: playing ? "stop.fill" : "play.fill") {
+                            player.toggle(utterance, url: model.clips.url(for: utterance))
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                    }
+                }
                     .contextMenu {
                         Button("Скопировать") {
                             NSPasteboard.general.clearContents()
