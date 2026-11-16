@@ -28,13 +28,12 @@ public struct LLMEndpoint: Sendable, Equatable {
 }
 
 extension LLMEndpoint {
-    /// The endpoint from settings. With no model chosen, the first one the server lists.
-    public static func fromSettings(_ defaults: UserDefaults, apiKey: String?) async throws -> LLMEndpoint {
-        let base = defaults.string(forKey: DefaultsKey.llmBaseURL) ?? ""
+    /// The endpoint from settings (`DefaultsKey.llmBaseURL`, `.llmModel`). With no model chosen, the first one
+    /// the server lists.
+    public static func resolve(baseURL base: String, model: String, apiKey: String?) async throws -> LLMEndpoint {
         guard let url = URL(string: base), url.scheme != nil, url.host() != nil else {
             throw SettingsError("Укажите эндпоинт ассистента в настройках, например \(DefaultsValue.llmBaseURL)")
         }
-        let model = defaults.string(forKey: DefaultsKey.llmModel) ?? ""
         if !model.isEmpty { return LLMEndpoint(baseURL: url, model: model, apiKey: apiKey) }
         let models = try await LLMClient(endpoint: LLMEndpoint(baseURL: url, model: "", apiKey: apiKey)).listModels()
         guard let first = models.first else { throw SettingsError("На эндпоинте \(base) нет ни одной модели") }

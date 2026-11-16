@@ -92,8 +92,8 @@ case "ask":
     let question = args.joined(separator: " ")
     guard !question.isEmpty else { fail(usage) }
 
-    var endpoint = try await LLMEndpoint.fromSettings(defaults, apiKey: ProcessInfo.processInfo.environment["EARSHOT_API_KEY"])
-    if let modelName { endpoint.model = modelName }
+    let endpoint = try await LLMEndpoint.resolve(
+        baseURL: defaults.llmBaseURL, model: modelName ?? defaults.llmModel, apiKey: ProcessInfo.processInfo.environment["EARSHOT_API_KEY"])
     var utterances = await TranscriptStore().utterances(in: window.interval(workdayHours: defaults.workdayHours))
     if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
     FileHandle.standardError.write(Data("\(window.title): \(utterances.count) utterances, \(endpoint.model)\n".utf8))

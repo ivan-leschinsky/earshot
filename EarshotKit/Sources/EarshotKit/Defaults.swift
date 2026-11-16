@@ -61,6 +61,9 @@ extension UserDefaults {
         return min(start, end)...max(start, end)
     }
 
+    public var llmBaseURL: String { string(forKey: DefaultsKey.llmBaseURL) ?? "" }
+    public var llmModel: String { string(forKey: DefaultsKey.llmModel) ?? "" }
+
     /// Recognition settings for a new pipeline.
     public var pipelineSettings: SpeechPipeline.Settings {
         SpeechPipeline.Settings(

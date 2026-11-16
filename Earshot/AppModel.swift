@@ -1,0 +1,414 @@
+import AVFoundation
+import EarshotKit
+import FluidAudio
+import Foundation
+import Observation
+import Synchronization
+import os
+
+/// Hands live audio to the current pipeline and keeps the last level per source for the meters.
+/// Called from audio threads; the UI polls `level` only while a meter is on screen.
+final class AudioRouter: Sendable {
+    private struct State {
+        var pipeline: SpeechPipeline?
+        var levels: [Source: Float] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    func connect(_ pipeline: SpeechPipeline?) {
+        state.withLock {
+            $0.pipeline = pipeline
+            $0.levels = [:]
+        }
+    }
+
+    func feed(_ samples: [Float], from source: Source, start: Date) {
+        let level = AudioLevel.rms(samples)
+        let pipeline = state.withLock {
+            $0.levels[source] = level
+            return $0.pipeline
+        }
+        pipeline?.feed(samples, from: source, start: start)
+    }
+
+    func level(_ source: Source) -> Float {
+        state.withLock { $0.levels[source] ?? 0 }
+    }
+}
+
+/// Everything the app does: listening (capture -> pipeline -> store), today's utterances, questions, models.
+@MainActor @Observable
+final class AppModel {
+    enum Engine: Equatable {
+        case starting
+        /// Loading the speech model; progress is nil while compiling or loading from disk.
+        case loading(String, progress: Double?)
+        case listening
+        case paused
+        case failed(String)
+    }
+
+    enum Page: Hashable {
+        case ask
+        case day(Date)
+    }
+
+    struct Answer: Identifiable {
+        let id = UUID()
+        let question: String
+        let window: String
+        var text = ""
+        var status: String?
+        var error: String?
+    }
+
+    struct Template: Identifiable {
+        var id: String { title }
+        let title: String
+        let question: String
+    }
+
+    static let templates = [
+        Template(title: "Саммари", question: "Сделай краткое саммари: о чём говорили и к чему пришли."),
+        Template(title: "Что важного", question: "Что было важного? Только то, что стоит запомнить или сделать."),
+        Template(
+            title: "Задачи",
+            question: "Какие задачи, поручения и договорённости прозвучали? Кто, что и к какому сроку."),
+    ]
+
+    private(set) var engine = Engine.starting
+    private(set) var isPaused = false
+    /// Start of the day `today` belongs to.
+    private(set) var day = Calendar.current.startOfDay(for: Date())
+    /// Utterances of `day`, oldest first, updated live.
+    private(set) var today: [Utterance] = []
+    private(set) var captureProblems: [Source: String] = [:]
+    private(set) var microphoneName: String?
+    var page: Page? = .ask
+    var answers: [Answer] = []
+    private(set) var askingID: UUID?
+    /// Download progress of models being fetched from settings.
+    private(set) var downloads: [SpeechModel: Double] = [:]
+    private(set) var downloadError: String?
+    /// Bumped when model files change on disk, so views re-read sizes.
+    private(set) var modelsVersion = 0
+
+    var isAsking: Bool { askingID != nil }
+
+    let store = TranscriptStore()
+    let router = AudioRouter()
+    private let transcriber = Transcriber()
+    private let defaults = UserDefaults.standard
+    private let log = Logger(subsystem: "one.vano.Earshot", category: "app")
+    private var vad: VadManager?
+    private var pipeline: SpeechPipeline?
+    private var microphone: MicrophoneCapture?
+    private var system: SystemAudioCapture?
+    private var restartTask: Task<Void, Never>?
+    private var restartPending = false
+    private var applied: EngineSettings?
+    private var appliedRetention: Int?
+    private var askTask: Task<Void, Never>?
+
+    /// Settings that need the capture or the pipeline rebuilt.
+    private struct EngineSettings: Equatable {
+        var microphone: Bool
+        var system: Bool
+        var microphoneUID: String
+        var model: String
+        var pipeline: SpeechPipeline.Settings
+
+        init(_ defaults: UserDefaults) {
+            microphone = defaults.bool(forKey: DefaultsKey.microphoneEnabled)
+            system = defaults.bool(forKey: DefaultsKey.systemEnabled)
+            microphoneUID = defaults.string(forKey: DefaultsKey.microphoneUID) ?? ""
+            model = defaults.string(forKey: DefaultsKey.speechModel) ?? ""
+            pipeline = defaults.pipelineSettings
+        }
+    }
+
+    init() {
+        DefaultsValue.register(in: defaults)
+    }
+
+    func start() {
+        NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settingsChanged() }
+        }
+        settingsChanged()
+        Task { await reloadToday() }
+    }
+
+    func togglePause() {
+        isPaused.toggle()
+        restart()
+    }
+
+    // MARK: - Listening
+
+    private func settingsChanged() {
+        if EngineSettings(defaults) != applied { restart() }
+        let retention = defaults.integer(forKey: DefaultsKey.retentionDays)
+        if retention != appliedRetention {
+            appliedRetention = retention
+            purge()
+        }
+    }
+
+    /// Rebuilds capture and pipeline from settings. Calls during a rebuild coalesce into one more.
+    func restart() {
+        restartPending = true
+        guard restartTask == nil else { return }
+        restartTask = Task {
+            while restartPending {
+                restartPending = false
+                await reconfigure()
+            }
+            restartTask = nil
+        }
+    }
+
+    private func reconfigure() async {
+        let settings = EngineSettings(defaults)
+        applied = settings
+        microphone?.stop()
+        microphone = nil
+        system?.stop()
+        system = nil
+        router.connect(nil)
+        if let old = pipeline {
+            pipeline = nil
+            await old.finish()
+        }
+        captureProblems = [:]
+        guard !isPaused else {
+            engine = .paused
+            return
+        }
+
+        let model = SpeechModel(rawValue: settings.model) ?? .default
+        do {
+            if vad == nil { vad = try await SpeechPipeline.loadVAD() }
+            try await load(model)
+        } catch {
+            engine = .failed("Не удалось загрузить \(model.title): \(error.localizedDescription)")
+            log.error("Model load failed: \(error)")
+            return
+        }
+        guard let vad else { return }
+
+        let store = store
+        let log = log
+        let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: settings.pipeline) {
+            [weak self] utterance in
+            do { try await store.append(utterance) } catch { log.error("Saving utterance failed: \(error)") }
+            await self?.received(utterance)
+        }
+        self.pipeline = pipeline
+        router.connect(pipeline)
+        await startCapture(settings)
+        engine = .listening
+    }
+
+    private func load(_ model: SpeechModel) async throws {
+        let onDisk = model.isDownloaded()
+        engine = .loading(onDisk ? "Загружаю \(model.title)…" : "Скачиваю \(model.title)…", progress: onDisk ? nil : 0)
+        try await transcriber.load(model) { [weak self] phase in
+            Task { @MainActor in self?.loadProgress(phase, model) }
+        }
+    }
+
+    private func loadProgress(_ phase: Transcriber.LoadPhase, _ model: SpeechModel) {
+        guard case .loading = engine else { return }
+        switch phase {
+        case .downloading(let fraction): engine = .loading("Скачиваю \(model.title)…", progress: fraction)
+        case .compiling: engine = .loading("Готовлю \(model.title) для Neural Engine…", progress: nil)
+        }
+    }
+
+    private func startCapture(_ settings: EngineSettings) async {
+        let router = router
+        if settings.microphone {
+            if await microphoneAllowed() {
+                let capture = MicrophoneCapture(deviceSetting: settings.microphoneUID) { samples, start in
+                    router.feed(samples, from: .microphone, start: start)
+                }
+                do {
+                    try capture.start()
+                    microphone = capture
+                } catch {
+                    captureProblems[.microphone] = error.localizedDescription
+                }
+                let id = AudioDevices.resolveInput(settings.microphoneUID)
+                microphoneName = AudioDevices.inputs().first { $0.id == id }?.name
+            } else {
+                captureProblems[.microphone] = "Нет доступа к микрофону"
+            }
+        }
+        if settings.system {
+            let capture = SystemAudioCapture { samples, start in
+                router.feed(samples, from: .system, start: start)
+            }
+            do {
+                try capture.start()
+                system = capture
+            } catch {
+                captureProblems[.system] = error.localizedDescription
+            }
+        }
+    }
+
+    private func microphoneAllowed() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: true
+        case .notDetermined: await AVCaptureDevice.requestAccess(for: .audio)
+        default: false
+        }
+    }
+
+    // MARK: - Utterances
+
+    private func received(_ utterance: Utterance) {
+        let utteranceDay = Calendar.current.startOfDay(for: utterance.start)
+        // A phrase that began before midnight is already in yesterday's file.
+        guard utteranceDay >= day else { return }
+        if utteranceDay > day {
+            day = utteranceDay
+            today = []
+            purge()
+        }
+        let index = today.lastIndex { $0.start <= utterance.start }.map { $0 + 1 } ?? 0
+        today.insert(utterance, at: index)
+    }
+
+    private func reloadToday() async {
+        day = Calendar.current.startOfDay(for: Date())
+        today = await store.utterances(in: Self.interval(of: day))
+    }
+
+    static func interval(of day: Date) -> DateInterval {
+        DateInterval(start: day, end: Calendar.current.date(byAdding: .day, value: 1, to: day)!)
+    }
+
+    /// Days that have utterances, newest first; today is always there.
+    func days() async -> [Date] {
+        var days = await store.days()
+        if !days.contains(day) { days.insert(day, at: 0) }
+        return days
+    }
+
+    func delete(_ utterance: Utterance) async {
+        do { try await store.delete(utterance) } catch { log.error("Delete failed: \(error)") }
+        today.removeAll { $0.id == utterance.id }
+    }
+
+    /// "Забыть последние N минут".
+    func forget(minutes: Int) async {
+        let now = Date()
+        let interval = DateInterval(start: now.addingTimeInterval(-Double(minutes) * 60), end: now)
+        do { try await store.delete(in: interval) } catch { log.error("Forget failed: \(error)") }
+        today.removeAll { interval.contains($0.start) }
+    }
+
+    func deleteDay(_ day: Date) async {
+        do { try await store.delete(in: Self.interval(of: day)) } catch { log.error("Delete day failed: \(error)") }
+        if day == self.day { today = [] }
+    }
+
+    func deleteAll() async {
+        do { try await store.deleteAll() } catch { log.error("Delete all failed: \(error)") }
+        today = []
+    }
+
+    private func purge() {
+        let days = defaults.integer(forKey: DefaultsKey.retentionDays)
+        let store = store
+        Task { try? await store.purge(keepingDays: days) }
+    }
+
+    // MARK: - Questions
+
+    func ask(_ question: String, window: TimeWindow) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        askTask?.cancel()
+        let answer = Answer(question: question, window: window.title)
+        answers.append(answer)
+        askingID = answer.id
+        askTask = Task {
+            await run(answer.id, question: question, window: window)
+            if askingID == answer.id { askingID = nil }
+        }
+    }
+
+    func stopAsking() {
+        askTask?.cancel()
+        askingID = nil
+    }
+
+    func endpoint() async throws -> LLMEndpoint {
+        try await LLMEndpoint.resolve(
+            baseURL: defaults.llmBaseURL, model: defaults.llmModel, apiKey: Keychain.read(Keychain.llmAPIKeyAccount))
+    }
+
+    private func run(_ id: UUID, question: String, window: TimeWindow) async {
+        func update(_ change: (inout Answer) -> Void) {
+            if let index = answers.firstIndex(where: { $0.id == id }) { change(&answers[index]) }
+        }
+        do {
+            update { $0.status = "Читаю реплики…" }
+            let endpoint = try await endpoint()
+            var utterances = await store.utterances(in: window.interval(workdayHours: defaults.workdayHours))
+            if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
+            let assistant = Assistant(
+                client: LLMClient(endpoint: endpoint), contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
+            for try await event in assistant.answer(question: question, utterances: utterances, windowTitle: window.title) {
+                switch event {
+                case .status(let text): update { $0.status = text }
+                case .delta(let text):
+                    update {
+                        $0.text += text
+                        $0.status = nil
+                    }
+                }
+            }
+        } catch {
+            if !Task.isCancelled { update { $0.error = error.localizedDescription } }
+        }
+        update { $0.status = nil }
+    }
+
+    // MARK: - Speech models
+
+    func download(_ model: SpeechModel) {
+        guard downloads[model] == nil else { return }
+        downloads[model] = 0
+        downloadError = nil
+        Task {
+            do {
+                try await model.download { [weak self] fraction in
+                    Task { @MainActor in
+                        if self?.downloads[model] != nil { self?.downloads[model] = fraction }
+                    }
+                }
+            } catch {
+                downloadError = "\(model.title): \(error.localizedDescription)"
+            }
+            downloads[model] = nil
+            modelsVersion += 1
+        }
+    }
+
+    func deleteFiles(of model: SpeechModel) {
+        do { try model.delete() } catch { downloadError = error.localizedDescription }
+        modelsVersion += 1
+    }
+}
+
+extension Source {
+    var symbol: String { self == .microphone ? "mic" : "speaker.wave.2" }
+    var title: String { self == .microphone ? "Микрофон" : "Системный звук" }
+}

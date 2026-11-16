@@ -1,0 +1,220 @@
+import AppKit
+import EarshotKit
+import SwiftUI
+
+/// Main window: questions to the assistant and the feed of each day.
+struct MainWindow: View {
+    @Environment(AppModel.self) private var model
+    @State private var days: [Date] = []
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            List(selection: $model.page) {
+                Label("Спросить", systemImage: "sparkles").tag(AppModel.Page.ask)
+                Section("Лента") {
+                    ForEach(days, id: \.self) { day in
+                        Label(Self.title(of: day), systemImage: "calendar").tag(AppModel.Page.day(day))
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 200)
+        } detail: {
+            switch model.page {
+            case .day(let day): DayView(day: day).id(day)
+            case .ask, nil: AskView()
+            }
+        }
+        .task(id: model.today.count) { days = await model.days() }
+    }
+
+    static func title(of day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Сегодня" }
+        if calendar.isDateInYesterday(day) { return "Вчера" }
+        return day.formatted(.dateTime.day().month(.wide).weekday(.abbreviated).locale(Locale(identifier: "ru_RU")))
+    }
+}
+
+/// The feed of one day.
+private struct DayView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(DefaultsKey.echoFilter) private var echoFilter = true
+    let day: Date
+    @State private var stored: [Utterance] = []
+    @State private var search = ""
+    @State private var confirmDelete = false
+
+    private var isToday: Bool { day == model.day }
+
+    private var shown: [Utterance] {
+        let all = isToday ? model.today : stored
+        let visible = echoFilter ? EchoFilter.removingEchoes(all) : all
+        return search.isEmpty ? visible : visible.filter { $0.text.localizedStandardContains(search) }
+    }
+
+    var body: some View {
+        let items = shown
+        ScrollViewReader { proxy in
+            List(items) { utterance in
+                UtteranceRow(utterance: utterance)
+                    .contextMenu {
+                        Button("Скопировать") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(utterance.text, forType: .string)
+                        }
+                        Button("Удалить", role: .destructive) {
+                            Task {
+                                await model.delete(utterance)
+                                stored.removeAll { $0.id == utterance.id }
+                            }
+                        }
+                    }
+            }
+            .onChange(of: items.last?.id, initial: true) { _, last in
+                if let last, search.isEmpty { proxy.scrollTo(last, anchor: .bottom) }
+            }
+        }
+        .overlay {
+            if items.isEmpty {
+                ContentUnavailableView(
+                    search.isEmpty ? "Реплик нет" : "Ничего не найдено", systemImage: "waveform",
+                    description: Text(search.isEmpty ? "Здесь появится текст того, что звучало рядом." : ""))
+            }
+        }
+        .searchable(text: $search, prompt: "Поиск по репликам")
+        .navigationTitle(MainWindow.title(of: day))
+        .navigationSubtitle("\(items.count) реплик")
+        .toolbar {
+            Menu("Удалить", systemImage: "trash") {
+                if isToday {
+                    Button("Забыть последние 5 минут") { Task { await model.forget(minutes: 5) } }
+                    Button("Забыть последние 30 минут") { Task { await model.forget(minutes: 30) } }
+                    Divider()
+                }
+                Button("Удалить весь день…", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .confirmationDialog("Удалить все реплики за \(MainWindow.title(of: day).lowercased())?", isPresented: $confirmDelete) {
+            Button("Удалить", role: .destructive) {
+                Task {
+                    await model.deleteDay(day)
+                    stored = []
+                }
+            }
+        } message: {
+            Text("Это нельзя отменить.")
+        }
+        .task {
+            if !isToday { stored = await model.store.utterances(in: AppModel.interval(of: day)) }
+        }
+    }
+}
+
+/// Questions about a time window and the assistant's answers.
+private struct AskView: View {
+    @Environment(AppModel.self) private var model
+    @State private var question = ""
+    @State private var window = TimeWindow.lastMinutes(30)
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(model.answers) { AnswerView(answer: $0) }
+                }
+                .padding()
+            }
+            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .overlay {
+                if model.answers.isEmpty {
+                    ContentUnavailableView(
+                        "Спросите про свой день", systemImage: "sparkles",
+                        description: Text(
+                            "Ассистент ответит по репликам выбранного окна. Текст уходит только на эндпоинт из настроек."))
+                }
+            }
+            Divider()
+            composer
+        }
+        .navigationTitle("Спросить")
+        .toolbar {
+            Button("Очистить", systemImage: "eraser") { model.answers.removeAll() }
+                .disabled(model.answers.isEmpty || model.isAsking)
+        }
+        .onAppear { focused = true }
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("Окно", selection: $window) {
+                    ForEach(TimeWindow.presets) { Text($0.title).tag($0) }
+                }
+                .fixedSize()
+                Spacer()
+                ForEach(AppModel.templates) { template in
+                    Button(template.title) { model.ask(template.question, window: window) }
+                }
+            }
+            .disabled(model.isAsking)
+            HStack(alignment: .bottom) {
+                TextField("Вопрос про выбранное окно…", text: $question, axis: .vertical)
+                    .lineLimit(1...6)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .onSubmit(send)
+                if model.isAsking {
+                    Button("Стоп", systemImage: "stop.fill") { model.stopAsking() }
+                } else {
+                    Button("Спросить", systemImage: "arrow.up", action: send)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .padding()
+    }
+
+    private func send() {
+        guard !model.isAsking else { return }
+        model.ask(question, window: window)
+        question = ""
+    }
+}
+
+private struct AnswerView: View {
+    let answer: AppModel.Answer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(answer.question).font(.headline).textSelection(.enabled)
+                Spacer()
+                Text(answer.window).font(.caption).foregroundStyle(.secondary)
+            }
+            if !answer.text.isEmpty {
+                Text(Self.markdown(answer.text)).textSelection(.enabled)
+            }
+            if let status = answer.status {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(status).foregroundStyle(.secondary)
+                }
+            }
+            if let error = answer.error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).textSelection(.enabled)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: .rect(cornerRadius: 10))
+    }
+
+    static func markdown(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+}
