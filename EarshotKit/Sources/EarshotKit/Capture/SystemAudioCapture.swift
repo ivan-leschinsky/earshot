@@ -58,8 +58,9 @@ public final class SystemAudioCapture {
         }
 
         let onSamples = self.onSamples
+        // @Sendable: runs on `queue`, not on the main actor (see MicrophoneCapture).
         try CoreAudioError.check(
-            AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) { _, input, _, _, _ in
+            AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) { @Sendable _, input, _, _, _ in
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input, deallocator: nil)
                 else { return }
                 let samples = resampler.convert(buffer)
