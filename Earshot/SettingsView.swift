@@ -347,6 +347,7 @@ private struct SpeakerNameRow: View {
         LabeledContent(label) {
             HStack {
                 TextField("Имя", text: $name, prompt: Text(entry?.name ?? "неизвестно"))
+                    .labelsHidden()
                     .onSubmit { model.rename(label, to: name) }
                 if let entry, !entry.manual {
                     Text("угадано").font(.caption).foregroundStyle(.secondary)
