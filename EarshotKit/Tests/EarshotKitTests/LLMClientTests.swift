@@ -158,3 +158,49 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         await #expect(throws: LLMError(status: 401, message: "invalid api key")) { try await client2.listModels() }
     }
 }
+
+/// Ollama: native /api/chat with num_ctx, so the server doesn't allocate its default 256K context (ADR-0013).
+@Suite struct OllamaTests {
+    @Test func parsesNDJSONLines() {
+        #expect(LLMClient.parseOllamaLine(#"{"message":{"role":"assistant","content":"Hi"},"done":false}"#) == .delta("Hi"))
+        #expect(LLMClient.parseOllamaLine(#"{"message":{"role":"assistant","content":""},"done":true}"#) == .done)
+        #expect(LLMClient.parseOllamaLine(#"{"error":"model not found"}"#) == .error("model not found"))
+        #expect(LLMClient.parseOllamaLine("") == nil)
+    }
+
+    @Test func resolveDetectsOllama() async throws {
+        let ollama = StubProtocol.session(host: "ollama.test") { request, _ in
+            request.url?.path() == "/api/version" ? (200, #"{"version":"0.12.0"}"#) : (404, "")
+        }
+        let found = try await LLMEndpoint.resolve(
+            baseURL: "http://ollama.test/v1", model: "m", apiKey: nil, contextTokens: 8192, session: ollama)
+        #expect(found.ollamaContextTokens == 8192)
+
+        let other = StubProtocol.session(host: "other.test") { _, _ in (404, "") }
+        let plain = try await LLMEndpoint.resolve(
+            baseURL: "http://other.test/v1", model: "m", apiKey: nil, contextTokens: 8192, session: other)
+        #expect(plain.ollamaContextTokens == nil)
+    }
+
+    @Test func streamsThroughNativeChatWithContextSize() async throws {
+        let lines = [
+            #"{"message":{"role":"assistant","content":"<think>x</think>"},"done":false}"#,
+            #"{"message":{"role":"assistant","content":"При"},"done":false}"#,
+            #"{"message":{"role":"assistant","content":"вет"},"done":false}"#,
+            #"{"message":{"role":"assistant","content":""},"done":true}"#,
+        ].joined(separator: "\n")
+        let session = StubProtocol.session(host: "native.test") { request, body in
+            guard request.url?.path() == "/api/chat" else { return (404, "wrong path \(request.url!)") }
+            let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+            let options = json?["options"] as? [String: Any]
+            guard json?["model"] as? String == "m", json?["stream"] as? Bool == true,
+                  options?["num_ctx"] as? Int == 4096
+            else { return (400, "bad body") }
+            return (200, lines)
+        }
+        var endpoint = LLMEndpoint(baseURL: URL(string: "http://native.test/v1")!, model: "m")
+        endpoint.ollamaContextTokens = 4096
+        let client = LLMClient(endpoint: endpoint, session: session)
+        #expect(try await client.complete([.user("hi")]) == "Привет")
+    }
+}

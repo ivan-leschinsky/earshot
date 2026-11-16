@@ -93,10 +93,12 @@ case "ask":
     guard !question.isEmpty else { fail(usage) }
 
     let endpoint = try await LLMEndpoint.resolve(
-        baseURL: defaults.llmBaseURL, model: modelName ?? defaults.llmModel, apiKey: ProcessInfo.processInfo.environment["EARSHOT_API_KEY"])
+        baseURL: defaults.llmBaseURL, model: modelName ?? defaults.llmModel, apiKey: ProcessInfo.processInfo.environment["EARSHOT_API_KEY"],
+        contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
     var utterances = await TranscriptStore().utterances(in: window.interval(workdayHours: defaults.workdayHours))
     if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
-    FileHandle.standardError.write(Data("\(window.title): \(utterances.count) utterances, \(endpoint.model)\n".utf8))
+    let api = endpoint.ollamaContextTokens.map { "ollama native, num_ctx \($0)" } ?? "openai"
+    FileHandle.standardError.write(Data("\(window.title): \(utterances.count) utterances, \(endpoint.model), \(api)\n".utf8))
     let assistant = Assistant(client: LLMClient(endpoint: endpoint), contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
     for try await event in assistant.answer(question: question, utterances: utterances, windowTitle: window.title) {
         switch event {

@@ -19,6 +19,8 @@ public struct LLMEndpoint: Sendable, Equatable {
     public var baseURL: URL
     public var model: String
     public var apiKey: String?
+    /// Set when the server is Ollama: chat goes to its native API with this context size (ADR-0013).
+    public var ollamaContextTokens: Int?
 
     public init(baseURL: URL, model: String, apiKey: String? = nil) {
         self.baseURL = baseURL
@@ -30,14 +32,36 @@ public struct LLMEndpoint: Sendable, Equatable {
 extension LLMEndpoint {
     /// The endpoint from settings (`DefaultsKey.llmBaseURL`, `.llmModel`). With no model chosen, the first one
     /// the server lists.
-    public static func resolve(baseURL base: String, model: String, apiKey: String?) async throws -> LLMEndpoint {
+    public static func resolve(
+        baseURL base: String, model: String, apiKey: String?, contextTokens: Int, session: URLSession = .shared
+    ) async throws -> LLMEndpoint {
         guard let url = URL(string: base), url.scheme != nil, url.host() != nil else {
             throw SettingsError("Укажите эндпоинт ассистента в настройках, например \(DefaultsValue.llmBaseURL)")
         }
-        if !model.isEmpty { return LLMEndpoint(baseURL: url, model: model, apiKey: apiKey) }
-        let models = try await LLMClient(endpoint: LLMEndpoint(baseURL: url, model: "", apiKey: apiKey)).listModels()
-        guard let first = models.first else { throw SettingsError("На эндпоинте \(base) нет ни одной модели") }
-        return LLMEndpoint(baseURL: url, model: first, apiKey: apiKey)
+        var endpoint = LLMEndpoint(baseURL: url, model: model, apiKey: apiKey)
+        if await isOllama(url, session: session) { endpoint.ollamaContextTokens = contextTokens }
+        if model.isEmpty {
+            guard let first = try await LLMClient(endpoint: endpoint, session: session).listModels().first else {
+                throw SettingsError("На эндпоинте \(base) нет ни одной модели")
+            }
+            endpoint.model = first
+        }
+        return endpoint
+    }
+
+    /// Ollama answers GET /api/version next to its OpenAI-compatible /v1.
+    static func isOllama(_ url: URL, session: URLSession) async -> Bool {
+        var request = URLRequest(url: ollamaRoot(url).appending(path: "api/version"))
+        request.timeoutInterval = 3
+        guard let (data, response) = try? await session.data(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return false }
+        return json["version"] is String
+    }
+
+    static func ollamaRoot(_ url: URL) -> URL {
+        url.lastPathComponent == "v1" ? url.deletingLastPathComponent() : url
     }
 }
 
@@ -112,16 +136,39 @@ public struct LLMClient: Sendable {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    struct Body: Encodable {
-                        let model: String
-                        let messages: [ChatMessage]
-                        let temperature: Double
-                        let stream: Bool
+                    var request: URLRequest
+                    let parse: (String) -> SSEEvent?
+                    if let contextTokens = endpoint.ollamaContextTokens {
+                        // Without num_ctx Ollama takes its default, up to 256K tokens (~40 GB of wired memory).
+                        struct Options: Encodable {
+                            let num_ctx: Int
+                            let temperature: Double
+                        }
+                        struct Body: Encodable {
+                            let model: String
+                            let messages: [ChatMessage]
+                            let stream: Bool
+                            let options: Options
+                        }
+                        let body = Body(
+                            model: endpoint.model, messages: messages, stream: true,
+                            options: Options(num_ctx: contextTokens, temperature: temperature))
+                        request = self.request("api/chat", base: LLMEndpoint.ollamaRoot(endpoint.baseURL))
+                        request.httpBody = try JSONEncoder().encode(body)
+                        parse = Self.parseOllamaLine
+                    } else {
+                        struct Body: Encodable {
+                            let model: String
+                            let messages: [ChatMessage]
+                            let temperature: Double
+                            let stream: Bool
+                        }
+                        let body = Body(model: endpoint.model, messages: messages, temperature: temperature, stream: true)
+                        request = self.request("chat/completions")
+                        request.httpBody = try JSONEncoder().encode(body)
+                        parse = Self.parseSSELine
                     }
-                    let body = Body(model: endpoint.model, messages: messages, temperature: temperature, stream: true)
-                    var request = self.request("chat/completions")
                     request.httpMethod = "POST"
-                    request.httpBody = try JSONEncoder().encode(body)
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     // Local servers may load the model and read a long prompt before the first byte.
                     request.timeoutInterval = 600
@@ -135,7 +182,7 @@ public struct LLMClient: Sendable {
 
                     var filter = filter
                     lines: for try await line in bytes.lines {
-                        switch Self.parseSSELine(line) {
+                        switch parse(line) {
                         case .delta(let text):
                             let out = filter.feed(text)
                             if !out.isEmpty { continuation.yield(out) }
@@ -155,8 +202,8 @@ public struct LLMClient: Sendable {
         }
     }
 
-    private func request(_ path: String) -> URLRequest {
-        var request = URLRequest(url: endpoint.baseURL.appending(path: path))
+    private func request(_ path: String, base: URL? = nil) -> URLRequest {
+        var request = URLRequest(url: (base ?? endpoint.baseURL).appending(path: path))
         if let key = endpoint.apiKey, !key.isEmpty {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
@@ -174,6 +221,15 @@ public struct LLMClient: Sendable {
         if let message = errorMessage(json) { return .error(message) }
         let choice = (json["choices"] as? [[String: Any]])?.first
         guard let content = (choice?["delta"] as? [String: Any])?["content"] as? String, !content.isEmpty else { return nil }
+        return .delta(content)
+    }
+
+    /// Parses one NDJSON line of Ollama's native /api/chat stream.
+    public static func parseOllamaLine(_ line: String) -> SSEEvent? {
+        guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
+        if let message = errorMessage(json) { return .error(message) }
+        if json["done"] as? Bool == true { return .done }
+        guard let content = (json["message"] as? [String: Any])?["content"] as? String, !content.isEmpty else { return nil }
         return .delta(content)
     }
 
