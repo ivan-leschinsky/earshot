@@ -27,6 +27,28 @@ public struct LLMEndpoint: Sendable, Equatable {
     }
 }
 
+extension LLMEndpoint {
+    /// The endpoint from settings. With no model chosen, the first one the server lists.
+    public static func fromSettings(_ defaults: UserDefaults, apiKey: String?) async throws -> LLMEndpoint {
+        let base = defaults.string(forKey: DefaultsKey.llmBaseURL) ?? ""
+        guard let url = URL(string: base), url.scheme != nil, url.host() != nil else {
+            throw SettingsError("Укажите эндпоинт ассистента в настройках, например \(DefaultsValue.llmBaseURL)")
+        }
+        let model = defaults.string(forKey: DefaultsKey.llmModel) ?? ""
+        if !model.isEmpty { return LLMEndpoint(baseURL: url, model: model, apiKey: apiKey) }
+        let models = try await LLMClient(endpoint: LLMEndpoint(baseURL: url, model: "", apiKey: apiKey)).listModels()
+        guard let first = models.first else { throw SettingsError("На эндпоинте \(base) нет ни одной модели") }
+        return LLMEndpoint(baseURL: url, model: first, apiKey: apiKey)
+    }
+}
+
+/// Settings are missing or wrong; the text tells the owner what to fix.
+public struct SettingsError: LocalizedError, Sendable {
+    public var errorDescription: String?
+
+    public init(_ message: String) { errorDescription = message }
+}
+
 /// A server error; its localizedDescription is shown to the user as is.
 public struct LLMError: LocalizedError, Sendable, Equatable {
     /// nil when the error came inside a 200 stream.

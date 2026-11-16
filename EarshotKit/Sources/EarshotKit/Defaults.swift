@@ -31,6 +31,44 @@ public enum DefaultsValue {
     public static let retentionDays = 30
     public static let workdayStartHour = 9
     public static let workdayEndHour = 19
+
+    /// Registers the defaults above so the app, its settings and earshot-cli read the same values.
+    public static func register(in defaults: UserDefaults) {
+        defaults.register(defaults: [
+            DefaultsKey.microphoneEnabled: true,
+            DefaultsKey.systemEnabled: true,
+            DefaultsKey.microphoneUID: "",
+            DefaultsKey.speechModel: SpeechModel.default.rawValue,
+            DefaultsKey.language: LanguageHint.auto.rawValue,
+            DefaultsKey.vadThreshold: vadThreshold,
+            DefaultsKey.silenceSeconds: silenceSeconds,
+            DefaultsKey.echoFilter: true,
+            DefaultsKey.retentionDays: retentionDays,
+            DefaultsKey.llmBaseURL: llmBaseURL,
+            DefaultsKey.llmModel: "",
+            DefaultsKey.llmContextTokens: llmContextTokens,
+            DefaultsKey.workdayStartHour: workdayStartHour,
+            DefaultsKey.workdayEndHour: workdayEndHour,
+        ])
+    }
+}
+
+extension UserDefaults {
+    /// Work hours from settings, start <= end even if the owner swapped them.
+    public var workdayHours: ClosedRange<Int> {
+        let start = integer(forKey: DefaultsKey.workdayStartHour)
+        let end = integer(forKey: DefaultsKey.workdayEndHour)
+        return min(start, end)...max(start, end)
+    }
+
+    /// Recognition settings for a new pipeline.
+    public var pipelineSettings: SpeechPipeline.Settings {
+        SpeechPipeline.Settings(
+            segmenter: .init(
+                threshold: Float(double(forKey: DefaultsKey.vadThreshold)),
+                silence: double(forKey: DefaultsKey.silenceSeconds)),
+            language: LanguageHint(rawValue: string(forKey: DefaultsKey.language) ?? "") ?? .auto)
+    }
 }
 
 /// Where Earshot keeps its files: ~/Library/Application Support/Earshot.

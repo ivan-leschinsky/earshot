@@ -65,6 +65,11 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
         directory(in: root).allocatedSize
     }
 
+    /// Downloads the model files without loading them (settings: "Скачать").
+    public func download(in root: URL = EarshotPaths.models, progress: (@Sendable (Double) -> Void)? = nil) async throws {
+        _ = try await AsrModels.download(to: directory(in: root), version: version) { progress?($0.fractionCompleted) }
+    }
+
     public func delete(in root: URL = EarshotPaths.models) throws {
         let dir = directory(in: root)
         if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }

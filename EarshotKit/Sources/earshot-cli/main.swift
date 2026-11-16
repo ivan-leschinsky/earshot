@@ -10,6 +10,9 @@ let usage = """
           Runs files through VAD + recognition like live audio. --store appends utterances to today's transcript.
       earshot-cli models
           Lists speech models and whether they are downloaded.
+      earshot-cli ask [--window 30m|today|workday|yesterday] [--model <name>] <question>
+          Asks the assistant from Earshot's settings about the stored utterances of the window.
+          API key, if the endpoint needs one: EARSHOT_API_KEY.
     """
 
 var args = Array(CommandLine.arguments.dropFirst())
@@ -70,6 +73,38 @@ case "transcribe":
         FileHandle.standardError.write(
             Data(String(format: "%@: %.1fs audio in %.2fs\n", path, Double(samples.count) / 16_000, Date().timeIntervalSince(t0)).utf8))
     }
+
+case "ask":
+    args.removeFirst()
+    let defaults = UserDefaults(suiteName: DefaultsKey.suite)!
+    DefaultsValue.register(in: defaults)
+    let windowName = option("--window") ?? "30m"
+    let modelName = option("--model")
+    let window: TimeWindow
+    switch windowName {
+    case "today": window = .today
+    case "workday": window = .workday
+    case "yesterday": window = .yesterday
+    default:
+        guard windowName.hasSuffix("m"), let minutes = Int(windowName.dropLast()) else { fail("bad --window \(windowName)") }
+        window = .lastMinutes(minutes)
+    }
+    let question = args.joined(separator: " ")
+    guard !question.isEmpty else { fail(usage) }
+
+    var endpoint = try await LLMEndpoint.fromSettings(defaults, apiKey: ProcessInfo.processInfo.environment["EARSHOT_API_KEY"])
+    if let modelName { endpoint.model = modelName }
+    var utterances = await TranscriptStore().utterances(in: window.interval(workdayHours: defaults.workdayHours))
+    if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
+    FileHandle.standardError.write(Data("\(window.title): \(utterances.count) utterances, \(endpoint.model)\n".utf8))
+    let assistant = Assistant(client: LLMClient(endpoint: endpoint), contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
+    for try await event in assistant.answer(question: question, utterances: utterances, windowTitle: window.title) {
+        switch event {
+        case .status(let text): FileHandle.standardError.write(Data((text + "\n").utf8))
+        case .delta(let text): print(text, terminator: "")
+        }
+    }
+    print()
 
 default:
     print(usage)
