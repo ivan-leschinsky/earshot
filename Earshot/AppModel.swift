@@ -447,9 +447,9 @@ final class AppModel {
         downloadError = nil
         Task {
             do {
-                try await model.download { [weak self] fraction in
+                try await model.download { fraction in
                     Task { @MainActor in
-                        if self?.downloads[model] != nil { self?.downloads[model] = fraction }
+                        if self.downloads[model] != nil { self.downloads[model] = fraction }
                     }
                 }
             } catch {
