@@ -66,7 +66,7 @@ struct MenuView: View {
             if shown.isEmpty {
                 Text("Сегодня пока ничего не записано").font(.callout).foregroundStyle(.secondary)
             } else {
-                ForEach(shown) { UtteranceRow(utterance: $0, compact: true) }
+                ForEach(shown) { UtteranceRow(utterance: $0, speaker: model.speakerName($0), compact: true) }
             }
         }
     }
@@ -194,6 +194,8 @@ enum PrivacySettings {
 
 struct UtteranceRow: View {
     let utterance: Utterance
+    /// Speaker name or label to show before the text.
+    var speaker: String?
     var compact = false
 
     var body: some View {
@@ -205,7 +207,13 @@ struct UtteranceRow: View {
                 .foregroundStyle(utterance.source == .microphone ? Color.accentColor : Color.orange)
                 .frame(width: 16)
                 .help(utterance.source.title)
-            Text(utterance.text)
+            Group {
+                if let speaker {
+                    Text("\(Text(speaker).fontWeight(.semibold).foregroundStyle(.secondary))  \(utterance.text)")
+                } else {
+                    Text(utterance.text)
+                }
+            }
                 .lineLimit(compact ? 2 : nil)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)

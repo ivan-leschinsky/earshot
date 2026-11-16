@@ -65,6 +65,7 @@ private struct DayView: View {
     @AppStorage(DefaultsKey.echoFilter) private var echoFilter = true
     let day: Date
     @State private var stored: [Utterance] = []
+    @State private var storedNames = SpeakerNames()
     @State private var player = ClipPlayer()
     @State private var search = ""
     @State private var confirmDelete = false
@@ -82,7 +83,7 @@ private struct DayView: View {
         ScrollViewReader { proxy in
             List(items) { utterance in
                 HStack(alignment: .firstTextBaseline) {
-                    UtteranceRow(utterance: utterance)
+                    UtteranceRow(utterance: utterance, speaker: model.speakerName(utterance, names: isToday ? nil : storedNames))
                     if model.clips.exists(utterance) {
                         let playing = player.playingID == utterance.id
                         Button(playing ? "Стоп" : "Слушать", systemImage: playing ? "stop.fill" : "play.fill") {
@@ -140,7 +141,10 @@ private struct DayView: View {
             Text("Это нельзя отменить.")
         }
         .task {
-            if !isToday { stored = await model.store.utterances(in: AppModel.interval(of: day)) }
+            if !isToday {
+                stored = await model.store.utterances(in: AppModel.interval(of: day))
+                storedNames = SpeakerNames.load(day: day)
+            }
         }
     }
 }

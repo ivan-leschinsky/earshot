@@ -12,6 +12,8 @@ final class AudioRouter: Sendable {
         var pipeline: SpeechPipeline?
         /// Sources whose audio reaches the pipeline as silence (system audio outside calls).
         var muted: Set<Source> = []
+        /// Microphone samples collected for the owner's voice sample, while recording.
+        var voiceSample: [Float]?
         /// Last level per source and when it was measured; it decays between buffers so meters don't flicker.
         var levels: [Source: (value: Float, time: TimeInterval)] = [:]
     }
@@ -34,6 +36,19 @@ final class AudioRouter: Sendable {
         }
     }
 
+    /// Starts collecting microphone samples; `voiceSample` returns what was collected so far.
+    func startVoiceSample() {
+        state.withLock { $0.voiceSample = [] }
+    }
+
+    func voiceSample(stop: Bool) -> [Float] {
+        state.withLock {
+            let samples = $0.voiceSample ?? []
+            if stop { $0.voiceSample = nil }
+            return samples
+        }
+    }
+
     func mute(_ source: Source, _ muted: Bool) {
         state.withLock {
             if muted { $0.muted.insert(source) } else { $0.muted.remove(source) }
@@ -45,6 +60,7 @@ final class AudioRouter: Sendable {
         let now = ProcessInfo.processInfo.systemUptime
         let (pipeline, muted) = state.withLock {
             $0.levels[source] = (max(level, Self.decayed($0.levels[source], at: now)), now)
+            if source == .microphone { $0.voiceSample?.append(contentsOf: samples) }
             return ($0.pipeline, $0.muted.contains(source))
         }
         // Silence instead of nothing: the phrase in progress ends the usual way.
@@ -110,6 +126,11 @@ final class AppModel {
     private(set) var microphoneName: String?
     /// System audio is captured but not recognized until a call starts (`systemOnlyDuringCalls`).
     private(set) var waitingForCall = false
+    /// Names for today's speaker labels (ADR-0017).
+    private(set) var speakerNames = SpeakerNames()
+    /// Progress 0...1 while recording the owner's voice sample.
+    private(set) var voiceRecording: Double?
+    private(set) var voiceError: String?
     var page: Page? = .ask
     var answers: [Answer] = []
     private(set) var askingID: UUID?
@@ -138,6 +159,11 @@ final class AppModel {
     private var askTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var callWatch: Task<Void, Never>?
+    private var speakers: SpeakerIdentifier?
+    private var appliedVoice: (threshold: Double, voice: [Float]?)?
+    private var labeledSinceGuess = 0
+    private var lastGuess: Date?
+    private var guessTask: Task<Void, Never>?
     /// Sources not started because access is missing.
     private(set) var blocked: Set<Source> = []
 
@@ -147,16 +173,16 @@ final class AppModel {
         var system: Bool
         var microphoneUID: String
         var systemOnlyDuringCalls: Bool
+        var speakers: Bool
         var model: String
-        var pipeline: SpeechPipeline.Settings
 
         init(_ defaults: UserDefaults) {
             microphone = defaults.bool(forKey: DefaultsKey.microphoneEnabled)
             system = defaults.bool(forKey: DefaultsKey.systemEnabled)
             microphoneUID = defaults.string(forKey: DefaultsKey.microphoneUID) ?? ""
             systemOnlyDuringCalls = defaults.bool(forKey: DefaultsKey.systemOnlyDuringCalls)
+            speakers = defaults.bool(forKey: DefaultsKey.speakersEnabled)
             model = defaults.string(forKey: DefaultsKey.speechModel) ?? ""
-            pipeline = defaults.pipelineSettings
         }
     }
 
@@ -189,6 +215,13 @@ final class AppModel {
 
     private func settingsChanged() {
         if EngineSettings(defaults) != applied { restart() }
+        // Thresholds, pause and language change on the fly: no restart, nothing jumps in the UI.
+        pipeline?.update(defaults.pipelineSettings)
+        let voice = (threshold: defaults.double(forKey: DefaultsKey.speakerThreshold), voice: defaults.ownerVoice)
+        if let speakers, appliedVoice.map({ $0.threshold != voice.threshold || $0.voice != voice.voice }) ?? true {
+            appliedVoice = voice
+            Task { await speakers.update(threshold: Float(voice.threshold), ownerVoice: voice.voice) }
+        }
         let retention = [DefaultsKey.retentionDays, DefaultsKey.audioRetentionDays].map(defaults.integer(forKey:))
         if retention != appliedRetention {
             appliedRetention = retention
@@ -237,6 +270,14 @@ final class AppModel {
         do {
             if vad == nil { vad = try await SpeechPipeline.loadVAD() }
             try await load(model)
+            if settings.speakers, speakers == nil {
+                engine = .loading("Загружаю модель голосов…", progress: nil)
+                let threshold = defaults.double(forKey: DefaultsKey.speakerThreshold)
+                speakers = try await SpeakerIdentifier.load(threshold: Float(threshold), ownerVoice: defaults.ownerVoice)
+                appliedVoice = (threshold, defaults.ownerVoice)
+            } else if !settings.speakers {
+                speakers = nil
+            }
         } catch {
             engine = .failed("Не удалось загрузить \(model.title): \(error.localizedDescription)")
             log.error("Model load failed: \(error)")
@@ -246,9 +287,14 @@ final class AppModel {
 
         let store = store
         let clips = clips
+        let speakers = speakers
         let log = log
-        let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: settings.pipeline) {
+        let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: defaults.pipelineSettings) {
             [weak self] utterance, samples in
+            var utterance = utterance
+            if let speakers {
+                utterance.speaker = await speakers.identify(samples, source: utterance.source, at: utterance.start)
+            }
             do { try await store.append(utterance) } catch { log.error("Saving utterance failed: \(error)") }
             if UserDefaults.standard.bool(forKey: DefaultsKey.keepAudio) {
                 do { try clips.save(samples, for: utterance) } catch { log.error("Saving audio failed: \(error)") }
@@ -387,15 +433,118 @@ final class AppModel {
         if utteranceDay > day {
             day = utteranceDay
             today = []
+            speakerNames = SpeakerNames.load(day: day)
+            labeledSinceGuess = 0
             purge()
         }
         let index = today.lastIndex { $0.start <= utterance.start }.map { $0 + 1 } ?? 0
         today.insert(utterance, at: index)
+        if let label = utterance.speaker, label != SpeakerIdentifier.owner {
+            labeledSinceGuess += 1
+            guessNamesIfDue()
+        }
     }
 
     private func reloadToday() async {
         day = Calendar.current.startOfDay(for: Date())
+        speakerNames = SpeakerNames.load(day: day)
         today = await store.utterances(in: Self.interval(of: day))
+    }
+
+    // MARK: - Speakers
+
+    /// "Маша" for a guessed or typed name, else the label ("Собеседник 2"), nil when unknown.
+    func speakerName(_ utterance: Utterance, names: SpeakerNames? = nil) -> String? {
+        utterance.speaker.map { (names ?? speakerNames).display($0) }
+    }
+
+    /// Labels heard today, in order of first appearance.
+    var todayLabels: [String] {
+        var seen: [String] = []
+        for label in today.compactMap(\.speaker) where label != SpeakerIdentifier.owner && !seen.contains(label) {
+            seen.append(label)
+        }
+        return seen
+    }
+
+    /// The owner's own name for a label; empty clears it and lets the assistant guess again.
+    func rename(_ label: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        speakerNames.entries[label] = name.isEmpty ? nil : .init(name: name, manual: true)
+        try? speakerNames.save(day: day)
+    }
+
+    /// Asks the assistant for names after a few new labeled phrases, at most every 3 minutes.
+    private func guessNamesIfDue() {
+        guard defaults.bool(forKey: DefaultsKey.autoSpeakerNames), guessTask == nil, labeledSinceGuess >= 6,
+            lastGuess.map({ Date().timeIntervalSince($0) > 180 }) ?? true
+        else { return }
+        labeledSinceGuess = 0
+        lastGuess = Date()
+        let recent = Array(today.suffix(80))
+        let day = day
+        guessTask = Task {
+            defer { guessTask = nil }
+            do {
+                let assistant = Assistant(
+                    client: LLMClient(endpoint: try await endpoint()),
+                    contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens),
+                    ownerNames: defaults.string(forKey: DefaultsKey.ownerNames) ?? "")
+                let guessed = try await assistant.guessSpeakerNames(recent)
+                guard day == self.day, !guessed.isEmpty else { return }
+                speakerNames.merge(guessed: guessed)
+                try speakerNames.save(day: day)
+                log.info("Speaker names guessed: \(guessed.count)")
+            } catch {
+                log.error("Guessing speaker names failed: \(error)")
+            }
+        }
+    }
+
+    /// Records ~8 s of the owner's speech from the running microphone and keeps its voiceprint.
+    func recordOwnerVoice() {
+        guard voiceRecording == nil else { return }
+        voiceError = nil
+        guard let speakers, microphone?.isRunning == true else {
+            voiceError = "Нужны включённые микрофон и «Различать говорящих»"
+            return
+        }
+        voiceRecording = 0
+        router.startVoiceSample()
+        Task {
+            let target = 8.0 * 16_000
+            let deadline = Date().addingTimeInterval(20)
+            while Double(router.voiceSample(stop: false).count) < target, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(200))
+                voiceRecording = min(Double(router.voiceSample(stop: false).count) / target, 1)
+            }
+            let samples = router.voiceSample(stop: true)
+            do {
+                guard Double(samples.count) >= target else { throw SettingsError("микрофон не прислал звук") }
+                defaults.ownerVoice = try await speakers.voiceprint(samples)
+            } catch {
+                voiceError = "Не получилось: \(error.localizedDescription)"
+            }
+            voiceRecording = nil
+        }
+    }
+
+    func forgetOwnerVoice() {
+        defaults.ownerVoice = nil
+    }
+
+    /// Utterances with labels replaced by names, for the assistant.
+    private func named(_ utterances: [Utterance]) -> [Utterance] {
+        var namesByDay: [Date: SpeakerNames] = [:]
+        return utterances.map { utterance in
+            guard let label = utterance.speaker else { return utterance }
+            let day = Calendar.current.startOfDay(for: utterance.start)
+            let names = day == self.day ? speakerNames : namesByDay[day] ?? SpeakerNames.load(day: day)
+            namesByDay[day] = names
+            var named = utterance
+            named.speaker = names.display(label)
+            return named
+        }
     }
 
     static func interval(of day: Date) -> DateInterval {
@@ -484,8 +633,10 @@ final class AppModel {
             let endpoint = try await endpoint()
             var utterances = await store.utterances(in: window.interval(workdayHours: defaults.workdayHours))
             if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
+            utterances = named(utterances)
             let assistant = Assistant(
-                client: LLMClient(endpoint: endpoint), contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
+                client: LLMClient(endpoint: endpoint), contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens),
+                ownerNames: defaults.string(forKey: DefaultsKey.ownerNames) ?? "")
             for try await event in assistant.answer(question: question, utterances: utterances, windowTitle: window.title) {
                 switch event {
                 case .status(let text): update { $0.status = text }

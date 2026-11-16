@@ -24,6 +24,13 @@ public enum DefaultsKey {
     public static let keepAudio = "keepAudio"
     public static let audioRetentionDays = "audioRetentionDays"
 
+    /// Tell voices apart (ADR-0017), how strictly, the owner's voiceprint and names.
+    public static let speakersEnabled = "speakersEnabled"
+    public static let speakerThreshold = "speakerThreshold"
+    public static let ownerVoice = "ownerVoice"
+    public static let ownerNames = "ownerNames"
+    public static let autoSpeakerNames = "autoSpeakerNames"
+
     public static let llmBaseURL = "llmBaseURL"
     public static let llmModel = "llmModel"
     public static let llmContextTokens = "llmContextTokens"
@@ -39,6 +46,7 @@ public enum DefaultsValue {
     public static let minMicLevel = -50.0
     public static let retentionDays = 30
     public static let audioRetentionDays = 7
+    public static let speakerThreshold = 0.4
     public static let workdayStartHour = 9
     public static let workdayEndHour = 19
 
@@ -59,6 +67,10 @@ public enum DefaultsValue {
             DefaultsKey.retentionDays: retentionDays,
             DefaultsKey.keepAudio: false,
             DefaultsKey.audioRetentionDays: audioRetentionDays,
+            DefaultsKey.speakersEnabled: true,
+            DefaultsKey.speakerThreshold: speakerThreshold,
+            DefaultsKey.ownerNames: "",
+            DefaultsKey.autoSpeakerNames: true,
             DefaultsKey.llmBaseURL: llmBaseURL,
             DefaultsKey.llmModel: "",
             DefaultsKey.llmContextTokens: llmContextTokens,
@@ -77,6 +89,19 @@ extension UserDefaults {
     }
 
     public var llmBaseURL: String { string(forKey: DefaultsKey.llmBaseURL) ?? "" }
+
+    /// The owner's voiceprint (256 floats), nil until recorded in settings.
+    public var ownerVoice: [Float]? {
+        get {
+            guard let data = data(forKey: DefaultsKey.ownerVoice), data.count == 256 * MemoryLayout<Float>.size else { return nil }
+            return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        }
+        set {
+            if let newValue { set(newValue.withUnsafeBufferPointer { Data(buffer: $0) }, forKey: DefaultsKey.ownerVoice) } else {
+                removeObject(forKey: DefaultsKey.ownerVoice)
+            }
+        }
+    }
     public var llmModel: String { string(forKey: DefaultsKey.llmModel) ?? "" }
 
     /// Recognition settings for a new pipeline.
@@ -99,4 +124,5 @@ public enum EarshotPaths {
     public static var models: URL { root.appending(path: "Models", directoryHint: .isDirectory) }
     public static var transcripts: URL { root.appending(path: "Transcripts", directoryHint: .isDirectory) }
     public static var audio: URL { root.appending(path: "Audio", directoryHint: .isDirectory) }
+    public static var speakers: URL { root.appending(path: "Speakers", directoryHint: .isDirectory) }
 }

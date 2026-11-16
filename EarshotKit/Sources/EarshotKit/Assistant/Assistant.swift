@@ -22,17 +22,22 @@ public struct Assistant: Sendable {
     static let maxRounds = 4
 
     let contextTokens: Int
+    /// How the owner is called, in any languages ("Иван, Ваня, Ivan"); empty if unknown.
+    let ownerNames: String
     let complete: Complete
     let stream: Stream
 
-    public init(contextTokens: Int, complete: @escaping Complete, stream: @escaping Stream) {
+    public init(contextTokens: Int, ownerNames: String = "", complete: @escaping Complete, stream: @escaping Stream) {
         self.contextTokens = contextTokens
+        self.ownerNames = ownerNames
         self.complete = complete
         self.stream = stream
     }
 
-    public init(client: LLMClient, contextTokens: Int) {
-        self.init(contextTokens: contextTokens, complete: { try await client.complete($0) }, stream: { client.stream($0) })
+    public init(client: LLMClient, contextTokens: Int, ownerNames: String = "") {
+        self.init(
+            contextTokens: contextTokens, ownerNames: ownerNames, complete: { try await client.complete($0) },
+            stream: { client.stream($0) })
     }
 
     /// Characters of transcript (or notes) that fit in one request.
@@ -88,7 +93,8 @@ public struct Assistant: Sendable {
 
         try Task.checkCancellation()
         emit(.status(round == 0 ? "Отвечаю…" : "Отвечаю по заметкам…"))
-        let messages = Self.answerMessages(lines, notes: round > 0, question: question, windowTitle: windowTitle, now: now)
+        let messages = Self.answerMessages(
+            lines, notes: round > 0, question: question, windowTitle: windowTitle, now: now, ownerNames: ownerNames)
         for try await delta in stream(messages) {
             try Task.checkCancellation()
             emit(.delta(delta))
@@ -107,9 +113,113 @@ public struct Assistant: Sendable {
             let c = calendar.dateComponents([.day, .month, .hour, .minute], from: utterance.start)
             let time = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
             let stamp = multiDay ? String(format: "%02d.%02d ", c.day ?? 0, c.month ?? 0) + time : time
-            let speaker = utterance.source == .microphone ? "Я" : "Собеседник"
+            let speaker = utterance.speaker ?? (utterance.source == .microphone ? "Я" : "Собеседник")
             return "[\(stamp)] \(speaker): \(text)"
         }
+    }
+
+    // MARK: - Speaker names
+
+    /// Names in one line: whom the speaker addresses by name, and the name they give themselves.
+    public struct Mentions: Sendable, Equatable {
+        public var addressed: [String] = []
+        public var own: String?
+
+        public init(addressed: [String] = [], own: String? = nil) {
+            self.addressed = addressed
+            self.own = own
+        }
+    }
+
+    static let mentionsPrompt = """
+        Ты разбираешь расшифровку разговора. Строки пронумерованы: номер. [время] метка: текст.
+
+        Для каждой строки найди:
+        - addressed: имена людей, к которым говорящий обращается по имени («Маша, ты успеешь?», «Hi Daniel»), \
+        в том виде, как они написаны;
+        - self: имя, которым говорящий называет себя («это Марина», «меня зовут Олег», «I'm Anna»), иначе null.
+
+        Ничего не додумывай: только имена, которые есть в тексте. Ответь только JSON-массивом без пояснений, \
+        по объекту на строку, где есть хоть одно имя: [{"n": 1, "addressed": ["Daniel"], "self": null}]. Если имён \
+        нет, ответь [].
+        """
+
+    /// Names for the day's voices (settings: "Определять имена говорящих автоматически"). The model only extracts
+    /// who is called by which name; who is who is worked out here, which a small model gets wrong on its own.
+    public func guessSpeakerNames(_ utterances: [Utterance]) async throws -> [String: String] {
+        var spoken = utterances.filter { $0.speaker != nil && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        while Self.size(Self.transcriptText(spoken)) > charBudget, !spoken.isEmpty { spoken.removeFirst() }
+        guard spoken.contains(where: { $0.speaker != SpeakerIdentifier.owner }) else { return [:] }
+        let lines = Self.transcriptText(spoken).enumerated().map { "\($0.offset + 1). \($0.element)" }
+        let reply = try await complete([.system(Self.mentionsPrompt), .user(lines.joined(separator: "\n"))])
+        let mentions = Self.parseMentions(reply, count: spoken.count)
+        return Self.inferNames(
+            spoken.enumerated().map { ($0.element.speaker!, mentions[$0.offset] ?? Mentions()) }, ownerNames: ownerNames)
+    }
+
+    /// The JSON array of the reply, keyed by 0-based line index.
+    static func parseMentions(_ reply: String, count: Int) -> [Int: Mentions] {
+        guard let open = reply.firstIndex(of: "["), let close = reply.lastIndex(of: "]"), open < close,
+            let items = try? JSONSerialization.jsonObject(with: Data(reply[open...close].utf8)) as? [[String: Any]]
+        else { return [:] }
+        func clean(_ value: Any?) -> String? {
+            guard let name = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !name.isEmpty, name.count <= 40
+            else { return nil }
+            return name
+        }
+        return items.reduce(into: [:]) { result, item in
+            guard let n = item["n"] as? Int, (1...count).contains(n) else { return }
+            let addressed = (item["addressed"] as? [Any] ?? []).compactMap(clean)
+            let own = clean(item["self"])
+            if !addressed.isEmpty || own != nil { result[n - 1] = Mentions(addressed: addressed, own: own) }
+        }
+    }
+
+    /// Who is who from who calls whom:
+    /// - introducing oneself is strong evidence (+5);
+    /// - a name in an address goes to the next voices that answer (+2, then +1);
+    /// - whoever says a name in an address is not that person;
+    /// - the owner's names are never given to anyone else;
+    /// - a name left over with exactly one unnamed voice that never said it goes to that voice.
+    static func inferNames(_ lines: [(speaker: String, mentions: Mentions)], ownerNames: String) -> [String: String] {
+        let owner = Set(ownerNames.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        var score: [String: [String: Int]] = [:]
+        var addressedBy: [String: Set<String>] = [:]
+        var spelling: [String: String] = [:]
+        for (index, line) in lines.enumerated() {
+            if let own = line.mentions.own {
+                spelling[own.lowercased()] = own
+                score[line.speaker, default: [:]][own.lowercased(), default: 0] += 5
+            }
+            for name in line.mentions.addressed {
+                let key = name.lowercased()
+                spelling[key] = spelling[key] ?? name
+                addressedBy[line.speaker, default: []].insert(key)
+                let answers = lines[(index + 1)...].filter { $0.speaker != line.speaker }.prefix(2)
+                for (rank, answer) in answers.enumerated() {
+                    score[answer.speaker, default: [:]][key, default: 0] += rank == 0 ? 2 : 1
+                }
+            }
+        }
+        let voices = Set(lines.map(\.speaker)).subtracting([SpeakerIdentifier.owner])
+        let candidates = score.flatMap { label, names in names.map { (label: label, name: $0.key, score: $0.value) } }
+            .filter { voices.contains($0.label) && !owner.contains($0.name) && addressedBy[$0.label]?.contains($0.name) != true }
+            .sorted { ($0.score, $1.label, $1.name) > ($1.score, $0.label, $0.name) }
+        var result: [String: String] = [:]
+        var taken: Set<String> = []
+        for candidate in candidates where result[candidate.label] == nil && !taken.contains(candidate.name) {
+            result[candidate.label] = spelling[candidate.name]
+            taken.insert(candidate.name)
+        }
+        for name in Set(addressedBy.values.flatMap { $0 }).subtracting(taken).subtracting(owner).sorted() {
+            let open = voices.filter { result[$0] == nil && addressedBy[$0]?.contains(name) != true }
+            if open.count == 1, let voice = open.first {
+                result[voice] = spelling[name]
+                taken.insert(name)
+            }
+        }
+        return result
     }
 
     // MARK: - Budget
@@ -159,7 +269,8 @@ public struct Assistant: Sendable {
         Как читать расшифровку:
         - Каждая строка это реплика: [время] говорящий: текст.
         - «Я» это сам владелец (его микрофон). «Собеседник» это звук с компьютера, обычно другая сторона звонка \
-        или видео.
+        или видео. «Собеседник 1», «Собеседник 2» это разные голоса из звонка, «Рядом 1», «Рядом 2» это другие \
+        люди в комнате. Вместо меток могут стоять имена.
         - Распознавание ошибается: встречаются неверно услышанные слова, обрывки и повторы одной и той же фразы. \
         Восстанавливай смысл по контексту, но не додумывай.
         - Если вместо расшифровки даны заметки, это сжатый пересказ той же расшифровки.
@@ -203,12 +314,15 @@ public struct Assistant: Sendable {
         ]
     }
 
-    static func answerMessages(_ lines: [String], notes: Bool, question: String, windowTitle: String, now: Date) -> [ChatMessage] {
+    static func answerMessages(
+        _ lines: [String], notes: Bool, question: String, windowTitle: String, now: Date, ownerNames: String = ""
+    ) -> [ChatMessage] {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ru_RU")
         formatter.dateFormat = "EEEE, d MMMM yyyy, HH:mm"
+        let owner = ownerNames.isEmpty ? "" : "\n\nВладельца («Я») зовут: \(ownerNames)."
         return [
-            .system(systemPrompt),
+            .system(systemPrompt + owner),
             .user("""
                 Окно: \(windowTitle)
                 Сейчас: \(formatter.string(from: now))

@@ -98,6 +98,36 @@ import Testing
         #expect(llm.streams.withLock { $0.count } == 0)
     }
 
+    @Test func speakerLabelsAndGuessedNames() {
+        let lines = Assistant.transcriptText([
+            Utterance(start: Self.date("2026-11-16T10:00:00Z"), end: Self.date("2026-11-16T10:00:02Z"), source: .system, text: "Маша, ты успеешь?", speaker: "Собеседник 1"),
+            Utterance(start: Self.date("2026-11-16T10:00:05Z"), end: Self.date("2026-11-16T10:00:07Z"), source: .system, text: "Да, Олег", speaker: "Маша"),
+        ], calendar: Self.utc)
+        #expect(lines == ["[10:00] Собеседник 1: Маша, ты успеешь?", "[10:00] Маша: Да, Олег"])
+
+        // Who calls whom: the dialog from the live test, where the model alone swapped Samantha and Daniel.
+        let dialog: [(String, Assistant.Mentions)] = [
+            ("Собеседник 1", .init(addressed: ["Daniel"])),
+            ("Собеседник 2", .init(addressed: ["Samantha"])),
+            ("Собеседник 3", .init(own: "Марина")),
+            ("Собеседник 1", .init(addressed: ["Marina", "Daniel"])),
+            ("Собеседник 2", .init(addressed: ["Samantha"])),
+            ("Собеседник 3", .init()),
+        ]
+        #expect(Assistant.inferNames(dialog, ownerNames: "Иван, Ivan")
+            == ["Собеседник 1": "Samantha", "Собеседник 2": "Daniel", "Собеседник 3": "Марина"])
+        // The owner's name is never given to someone else; a lone mention with no reply names nobody.
+        #expect(Assistant.inferNames([("Собеседник 1", .init(addressed: ["Иван"])), ("Я", .init())], ownerNames: "Иван") == [:])
+        #expect(Assistant.parseMentions(#"[{"n": 2, "addressed": ["Olga"], "self": null}, {"n": 3, "self": "Пётр"}]"#, count: 3)
+            == [1: .init(addressed: ["Olga"]), 2: .init(own: "Пётр")])
+
+        var names = SpeakerNames(entries: ["Собеседник 1": .init(name: "Олег Петрович", manual: true)])
+        names.merge(guessed: ["Собеседник 1": "Олег", "Собеседник 2": "Маша"])
+        #expect(names.display("Собеседник 1") == "Олег Петрович", "manual names win")
+        #expect(names.display("Собеседник 2") == "Маша")
+        #expect(names.display("Собеседник 3") == "Собеседник 3")
+    }
+
     @Test func transcriptLines() {
         let oneDay = [
             Utterance(start: Self.date("2026-11-16T09:05:00Z"), end: Self.date("2026-11-16T09:05:04Z"), source: .microphone, text: " Привет,\nкак дела? "),

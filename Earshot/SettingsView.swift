@@ -10,6 +10,7 @@ struct SettingsView: View {
         TabView(selection: $tab) {
             Tab("Основные", systemImage: "gearshape", value: "general") { GeneralSettings() }
             Tab("Распознавание", systemImage: "waveform", value: "speech") { SpeechSettings() }
+            Tab("Говорящие", systemImage: "person.2", value: "speakers") { SpeakerSettings() }
             Tab("Ассистент", systemImage: "sparkles", value: "assistant") { AssistantSettings() }
             Tab("Данные", systemImage: "externaldrive", value: "data") { DataSettings() }
         }
@@ -188,9 +189,6 @@ private struct SpeechSettings: View {
                 Text("Скажите что-нибудь обычным голосом: полоса должна уходить правее отметки. Фразы, которые тише порога, не распознаются: это далёкая или тихая речь, которую модель чаще всего слышит неверно и додумывает. Системный звук порог не режет.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if model.engine != .listening {
-                Text("Уровни видны, пока Earshot слушает.").font(.caption).foregroundStyle(.secondary)
-            }
             Section {
                 ForEach(SpeechModel.allCases) { ModelRow(speech: $0, selected: $selected) }
                 if case .loading(let text, let progress) = model.engine {
@@ -268,6 +266,93 @@ private struct ModelRow: View {
                 .disabled(isActive)
         }
         .controlSize(.small)
+    }
+}
+
+private struct SpeakerSettings: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(DefaultsKey.speakersEnabled) private var enabled = true
+    @AppStorage(DefaultsKey.speakerThreshold) private var threshold = DefaultsValue.speakerThreshold
+    @AppStorage(DefaultsKey.ownerNames) private var ownerNames = ""
+    @AppStorage(DefaultsKey.autoSpeakerNames) private var autoNames = true
+    @AppStorage(DefaultsKey.ownerVoice) private var ownerVoice: Data?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Различать говорящих", isOn: $enabled)
+                Slider(value: $threshold, in: 0.25...0.6, step: 0.05) {
+                    Text("Похожесть голосов")
+                } minimumValueLabel: {
+                    Text("строже").font(.caption)
+                } maximumValueLabel: {
+                    Text("мягче").font(.caption)
+                }
+                .disabled(!enabled)
+            } footer: {
+                Text("Голоса из звонка получают метки «Собеседник 1, 2…», голоса людей рядом «Рядом 1, 2…», если записан ваш голос. Если один человек дробится на несколько меток, сдвиньте к «мягче», если разные люди сливаются в одну, к «строже». Всё считается на этом Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Вы") {
+                TextField("Моё имя", text: $ownerNames, prompt: Text("Иван, Ваня, Ivan"))
+                LabeledContent("Образец голоса") {
+                    HStack {
+                        if let progress = model.voiceRecording {
+                            ProgressView(value: progress).frame(width: 120)
+                            Text("Говорите…").foregroundStyle(.secondary)
+                        } else {
+                            Text(ownerVoice == nil ? "не записан" : "записан").foregroundStyle(.secondary)
+                            Button(ownerVoice == nil ? "Записать (8 с)" : "Перезаписать") { model.recordOwnerVoice() }
+                            if ownerVoice != nil {
+                                Button("Удалить", role: .destructive) { model.forgetOwnerVoice() }
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .disabled(!enabled)
+                if let error = model.voiceError { Text(error).font(.caption).foregroundStyle(.red) }
+                Text("Нажмите «Записать» и 8 секунд говорите обычным голосом, например расскажите, что делали сегодня. По образцу Earshot отличает вас от других людей рядом с микрофоном. Имя помогает ассистенту понять, кто «Я», и не путать вас с другими.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Определять имена говорящих автоматически", isOn: $autoNames)
+                    .disabled(!enabled)
+                let labels = model.todayLabels
+                if labels.isEmpty {
+                    Text("Сегодня других голосов ещё не было.").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(labels, id: \.self) { label in
+                    SpeakerNameRow(label: label)
+                }
+            } header: {
+                Text("Имена сегодня")
+            } footer: {
+                Text("Ассистент время от времени читает последние реплики и подписывает метки именами, если люди обращаются друг к другу по имени. Текст уходит на эндпоинт ассистента. Имя, которое вы ввели сами, он не меняет.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct SpeakerNameRow: View {
+    @Environment(AppModel.self) private var model
+    let label: String
+    @State private var name = ""
+
+    var body: some View {
+        let entry = model.speakerNames.entries[label]
+        LabeledContent(label) {
+            HStack {
+                TextField("Имя", text: $name, prompt: Text(entry?.name ?? "неизвестно"))
+                    .onSubmit { model.rename(label, to: name) }
+                if let entry, !entry.manual {
+                    Text("угадано").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onAppear { name = entry?.manual == true ? entry?.name ?? "" : "" }
     }
 }
 

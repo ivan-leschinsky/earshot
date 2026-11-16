@@ -1,5 +1,6 @@
 import FluidAudio
 import Foundation
+import Synchronization
 import os
 
 /// Audio in, utterances out: 16 kHz chunks -> VAD -> phrases -> text (ADR-0003).
@@ -31,13 +32,22 @@ public final class SpeechPipeline: Sendable {
     /// The utterance and the 16 kHz samples it was recognized from.
     public typealias Handler = @Sendable (Utterance, [Float]) async -> Void
 
+    /// Settings the workers read on every chunk, so changing them needs no restart.
+    private final class Current: Sendable {
+        let value: Mutex<Settings>
+        init(_ settings: Settings) { value = Mutex(settings) }
+        func get() -> Settings { value.withLock { $0 } }
+    }
+
     private let inputs: [Source: AsyncStream<([Float], Date)>.Continuation]
     private let workers: [Task<Void, Never>]
+    private let current: Current
 
     /// - Parameters:
     ///   - vad: shared Silero VAD (`SpeechPipeline.loadVAD()`).
     ///   - onUtterance: called for every non-empty utterance, in order per source.
     public init(transcriber: Transcriber, vad: VadManager, settings: Settings, onUtterance: @escaping Handler) {
+        let current = Current(settings)
         var inputs: [Source: AsyncStream<([Float], Date)>.Continuation] = [:]
         var workers: [Task<Void, Never>] = []
         for source in Source.allCases {
@@ -45,12 +55,18 @@ public final class SpeechPipeline: Sendable {
             inputs[source] = continuation
             workers.append(Task.detached(priority: .utility) {
                 await Self.run(
-                    source: source, stream: stream, vad: vad, transcriber: transcriber, settings: settings,
+                    source: source, stream: stream, vad: vad, transcriber: transcriber, settings: current,
                     onUtterance: onUtterance)
             })
         }
         self.inputs = inputs
         self.workers = workers
+        self.current = current
+    }
+
+    /// New thresholds, pause and language apply from the next chunk; the phrase in progress continues.
+    public func update(_ settings: Settings) {
+        current.value.withLock { $0 = settings }
     }
 
     /// Loads (downloading once, ~2 MB) the Silero VAD model into Earshot's models folder.
@@ -71,16 +87,17 @@ public final class SpeechPipeline: Sendable {
 
     private static func run(
         source: Source, stream: AsyncStream<([Float], Date)>, vad: VadManager, transcriber: Transcriber,
-        settings: Settings, onUtterance: Handler
+        settings current: Current, onUtterance: Handler
     ) async {
         let log = Logger(subsystem: "one.vano.Earshot", category: "pipeline")
         let chunkSize = VadManager.chunkSize
-        var segmenter = SpeechSegmenter(source: source, config: settings.segmenter)
+        var segmenter = SpeechSegmenter(source: source, config: current.get().segmenter)
         var vadState = await vad.makeStreamState()
         var pending: [Float] = []
         var pendingStart = Date()
 
         func deliver(_ phrase: Phrase) async {
+            let settings = current.get()
             guard settings.accepts(phrase) else {
                 log.debug("Dropped quiet phrase: \(phrase.speechLevel, format: .fixed(precision: 1)) dBFS")
                 return
@@ -115,6 +132,7 @@ public final class SpeechPipeline: Sendable {
                     log.error("VAD failed: \(error)")
                     probability = 0
                 }
+                segmenter.config = current.get().segmenter
                 if let phrase = segmenter.push(chunk, probability: probability, at: chunkStart) {
                     await deliver(phrase)
                 }
