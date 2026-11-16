@@ -396,9 +396,13 @@ private struct AssistantSettings: View {
                 }
                 if let listError { Text(listError).font(.caption).foregroundStyle(.red) }
                 Picker("Контекст модели", selection: $contextTokens) {
-                    ForEach([4096, 8192, 16384, 32768, 65536, 131072], id: \.self) { Text("\($0 / 1024)K токенов").tag($0) }
+                    Text("8K: быстро, ~4 ГБ").tag(8192)
+                    Text("16K: ~5 ГБ").tag(16384)
+                    Text("32K: ~7.5 ГБ, рекомендуется").tag(32768)
+                    Text("64K: ~12 ГБ, медленнее").tag(65536)
+                    Text("128K: ~20 ГБ, медленно").tag(131072)
                 }
-                Text("Сколько текста помещается в один запрос. Если окно длиннее, ассистент сначала сжимает его частями в заметки.")
+                Text("Сколько текста помещается в один запрос: 30 минут разговора это около 14K токенов. Если окно длиннее, ассистент сначала сжимает его частями в заметки. Память указана для qwen3:4b в Ollama: Earshot сам задаёт ей этот размер.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
                 Text("OpenAI-совместимый сервер")

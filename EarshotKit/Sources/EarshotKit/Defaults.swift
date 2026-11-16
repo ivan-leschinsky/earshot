@@ -40,7 +40,8 @@ public enum DefaultsKey {
 
 public enum DefaultsValue {
     public static let llmBaseURL = "http://localhost:11434/v1"
-    public static let llmContextTokens = 8192
+    /// 32K: qwen3:4b in Ollama takes ~7.5 GB and reads 30 minutes of talk in one request (measured, ADR-0013).
+    public static let llmContextTokens = 32_768
     public static let vadThreshold = 0.5
     public static let silenceSeconds = 0.8
     public static let minMicLevel = -50.0
