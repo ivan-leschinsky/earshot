@@ -194,7 +194,9 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             let options = json?["options"] as? [String: Any]
             guard json?["model"] as? String == "m", json?["stream"] as? Bool == true,
-                  options?["num_ctx"] as? Int == 4096
+                  options?["num_ctx"] as? Int == 4096,
+                  // complete() caps the reply so a looping model can't run for minutes in the background.
+                  options?["num_predict"] as? Int == LLMClient.maxCompleteTokens
             else { return (400, "bad body") }
             return (200, lines)
         }

@@ -118,21 +118,26 @@ public struct LLMClient: Sendable {
         return try JSONDecoder().decode(Models.self, from: data).data.map(\.id).sorted()
     }
 
-    /// Streams content deltas with <think> blocks removed.
+    /// Cap on a complete() reply. Background requests (speaker names, map-reduce notes) have nobody to press Stop,
+    /// and a small model sometimes loops: qwen3:4b once spent 8 minutes on 16K tokens of a names reply.
+    public static let maxCompleteTokens = 4096
+
+    /// Streams content deltas with <think> blocks removed. Uncapped: the owner watches it and can stop it.
     public func stream(_ messages: [ChatMessage], temperature: Double = 0.3) -> AsyncThrowingStream<String, Error> {
-        deltas(messages, temperature: temperature, filter: ThinkFilter())
+        deltas(messages, temperature: temperature, maxTokens: nil, filter: ThinkFilter())
     }
 
     /// The whole answer. Unlike stream(), also drops thinking that comes without an opening <think>.
     public func complete(_ messages: [ChatMessage], temperature: Double = 0.3) async throws -> String {
         var text = ""
-        for try await delta in deltas(messages, temperature: temperature, filter: ThinkFilter(buffered: true)) {
+        for try await delta in deltas(
+            messages, temperature: temperature, maxTokens: Self.maxCompleteTokens, filter: ThinkFilter(buffered: true)) {
             text += delta
         }
         return text
     }
 
-    private func deltas(_ messages: [ChatMessage], temperature: Double, filter: ThinkFilter) -> AsyncThrowingStream<String, Error> {
+    private func deltas(_ messages: [ChatMessage], temperature: Double, maxTokens: Int?, filter: ThinkFilter) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -143,6 +148,7 @@ public struct LLMClient: Sendable {
                         struct Options: Encodable {
                             let num_ctx: Int
                             let temperature: Double
+                            let num_predict: Int?
                         }
                         struct Body: Encodable {
                             let model: String
@@ -152,7 +158,7 @@ public struct LLMClient: Sendable {
                         }
                         let body = Body(
                             model: endpoint.model, messages: messages, stream: true,
-                            options: Options(num_ctx: contextTokens, temperature: temperature))
+                            options: Options(num_ctx: contextTokens, temperature: temperature, num_predict: maxTokens))
                         request = self.request("api/chat", base: LLMEndpoint.ollamaRoot(endpoint.baseURL))
                         request.httpBody = try JSONEncoder().encode(body)
                         parse = Self.parseOllamaLine
@@ -162,8 +168,11 @@ public struct LLMClient: Sendable {
                             let messages: [ChatMessage]
                             let temperature: Double
                             let stream: Bool
+                            let max_tokens: Int?
                         }
-                        let body = Body(model: endpoint.model, messages: messages, temperature: temperature, stream: true)
+                        let body = Body(
+                            model: endpoint.model, messages: messages, temperature: temperature, stream: true,
+                            max_tokens: maxTokens)
                         request = self.request("chat/completions")
                         request.httpBody = try JSONEncoder().encode(body)
                         parse = Self.parseSSELine
