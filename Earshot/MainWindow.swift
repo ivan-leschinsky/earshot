@@ -94,10 +94,7 @@ private struct DayView: View {
                     }
                 }
                     .contextMenu {
-                        Button("Скопировать") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(utterance.text, forType: .string)
-                        }
+                        Button("Скопировать") { copyToPasteboard(utterance.text) }
                         Button("Удалить", role: .destructive) {
                             Task {
                                 await model.delete(utterance)
@@ -121,6 +118,11 @@ private struct DayView: View {
         .navigationTitle(MainWindow.title(of: day))
         .navigationSubtitle("\(items.count) реплик")
         .toolbar {
+            let transcript = plainText(items)
+            Button("Скопировать", systemImage: "doc.on.doc") { copyToPasteboard(transcript) }
+                .help("Скопировать реплики дня")
+                .disabled(items.isEmpty)
+            ShareLink(item: transcript).disabled(items.isEmpty)
             Menu("Удалить", systemImage: "trash") {
                 if isToday {
                     Button("Забыть последние 5 минут") { Task { await model.forget(minutes: 5) } }
@@ -147,6 +149,21 @@ private struct DayView: View {
             }
         }
     }
+
+    /// The feed as plain text, one phrase per line: "09:41 Имя: текст".
+    private func plainText(_ items: [Utterance]) -> String {
+        let names = isToday ? nil : storedNames
+        return items.map { utterance in
+            let time = utterance.start.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+            let speaker = model.speakerName(utterance, names: names).map { "\($0): " } ?? ""
+            return "\(time) \(speaker)\(utterance.text)"
+        }.joined(separator: "\n")
+    }
+}
+
+func copyToPasteboard(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
 }
 
 /// Questions about a time window and the assistant's answers.
@@ -232,7 +249,15 @@ private struct AnswerView: View {
                 Text(answer.question).font(.headline).textSelection(.enabled)
                 Spacer()
                 Text(answer.window).font(.caption).foregroundStyle(.secondary)
+                if !answer.text.isEmpty, answer.status == nil {
+                    let text = "\(answer.question)\n\n\(answer.text)"
+                    Button("Скопировать", systemImage: "doc.on.doc") { copyToPasteboard(text) }
+                        .help("Скопировать ответ")
+                    ShareLink(item: text)
+                }
             }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
             if !answer.text.isEmpty {
                 Text(Self.markdown(answer.text)).textSelection(.enabled)
             }
