@@ -200,7 +200,7 @@ private struct SpeechSettings: View {
                 }
                 if let error = model.downloadError { Text(error).font(.caption).foregroundStyle(.red) }
                 HStack {
-                    Text(EarshotPaths.models.path(percentEncoded: false))
+                    Text(EarshotPaths.models.path(percentEncoded: false).abbreviatingWithTildeInPath)
                         .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button("Показать в Finder") { reveal(EarshotPaths.models) }.controlSize(.small)
@@ -490,7 +490,7 @@ private struct DataSettings: View {
         Form {
             Section("Реплики") {
                 LabeledContent("Папка") {
-                    Text(EarshotPaths.transcripts.path(percentEncoded: false))
+                    Text(EarshotPaths.transcripts.path(percentEncoded: false).abbreviatingWithTildeInPath)
                         .font(.caption.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                 }
                 LabeledContent("Занимают", value: size.formatted(.byteCount(style: .file)))
@@ -563,4 +563,9 @@ private struct DataSettings: View {
 private func reveal(_ folder: URL) {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     NSWorkspace.shared.activateFileViewerSelecting([folder])
+}
+
+extension String {
+    /// "~/Library/…" instead of the full home path.
+    var abbreviatingWithTildeInPath: String { (self as NSString).abbreviatingWithTildeInPath }
 }

@@ -84,5 +84,8 @@ EarshotKit/.build/release/earshot-cli ask --window 30m "Какие задачи 
 - `project.yml`: проект Xcode генерирует XcodeGen (`make project`).
 - `scripts/make-icon.swift`: процедурная иконка (`make icon`).
 
+Как всё устроено, со скриншотами и затратами памяти и ИИ: [`docs/overview/index.html`](docs/overview/index.html)
+(открывается в браузере, скриншоты на вымышленных данных из `scripts/make-demo-data.py`).
+
 Решения и почему они такие: [`docs/adr/`](docs/adr/). Словарь предметной области: [`CONTEXT.md`](CONTEXT.md).
 План работ: [`docs/plan.md`](docs/plan.md).

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earshot: как устроен</title>
+<style>
+  :root {
+    --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7;
+    --accent: #0a84ff; --chip: #e8e8ed; --ok: #248a3d; --warn: #b25000; --tint: rgba(10, 132, 255, .08); --code: #f0f0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --card: #232326; --text: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3d; --chip: #2f2f33;
+            --ok: #30d158; --warn: #ffb340; --tint: rgba(10, 132, 255, .14); --code: #1c1c1f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 36px 20px 72px; }
+  h1 { font-size: 34px; line-height: 1.12; margin: 0 0 8px; letter-spacing: -.015em; }
+  h2 { font-size: 22px; margin: 52px 0 6px; letter-spacing: -.01em; }
+  h2 + .lead { margin-bottom: 16px; }
+  h3 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; background: var(--code);
+         border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; }
+  .muted, .lead { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; }
+  .grid { display: grid; gap: 14px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 860px) { .g2, .g3, .g4 { grid-template-columns: minmax(0, 1fr); } }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; margin: 0 6px 6px 0; }
+  .hero { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 24px; align-items: center; }
+  .hero img { width: 120px; height: 120px; }
+  @media (max-width: 600px) { .hero { grid-template-columns: minmax(0, 1fr); } }
+  .stat .n { font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .stat .d { color: var(--muted); font-size: 13px; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 12px; }
+  figcaption { margin-top: 10px; color: var(--muted); font-size: 13.5px; }
+  figcaption b { color: var(--text); }
+  .duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+  @media (max-width: 860px) { .duo { grid-template-columns: minmax(0, 1fr); } }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .hl { background: var(--tint); }
+  .diagram { overflow-x: auto; }
+  .diagram svg { min-width: 900px; width: 100%; height: auto; display: block; }
+  svg text { fill: var(--text); font: 12.5px -apple-system, BlinkMacSystemFont, sans-serif; }
+  svg .sub { fill: var(--muted); font-size: 10.5px; }
+  svg .lane { fill: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; }
+  svg .box { fill: var(--card); stroke: var(--line); }
+  svg .hot { fill: var(--tint); stroke: var(--accent); stroke-width: 1.2; }
+  svg .gate { fill: var(--card); stroke: var(--warn); stroke-dasharray: 4 3; }
+  svg .arrow { stroke: var(--muted); stroke-width: 1.4; fill: none; marker-end: url(#arr); }
+  svg .sep { stroke: var(--line); stroke-dasharray: 4 4; }
+  ul.tight { margin: 6px 0 0; padding-left: 18px; }
+  ul.tight li { margin: 4px 0; }
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+  .steps li { counter-increment: s; position: relative; padding: 0 0 12px 34px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%;
+                      background: var(--tint); color: var(--accent); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+<main>
+
+<section class="hero">
+  <img src="img/icon.png" alt="Иконка Earshot: ухо и звуковая волна на сине-бирюзовом квадрате">
+  <div>
+    <div class="label">Как устроен</div>
+    <h1>Earshot слушает твой день и отвечает по нему, не выпуская ни звука с Mac</h1>
+    <p class="lead">Приложение в статус-баре macOS. Всё время слушает микрофон и звонки, превращает русскую и английскую речь
+      в текст на Neural Engine, различает голоса и по запросу спрашивает локальную модель: «что важного за 30 минут»,
+      «саммари рабочего дня», «какие задачи прозвучали».</p>
+    <span class="chip">Swift 6 · SwiftUI · macOS 15+</span><span class="chip">Parakeet TDT · Silero VAD · WeSpeaker</span>
+    <span class="chip">Ollama · qwen3:4b</span><span class="chip">без сервера и облака</span>
+  </div>
+</section>
+
+<p class="muted" style="margin-top:18px">Все скриншоты сняты на вымышленном рабочем дне (<code>scripts/make-demo-data.py</code>): Алексей обсуждает релиз
+  с Анной и клиентом Марком. Настоящих разговоров на странице нет.</p>
+
+<div class="grid g4" style="margin-top:12px">
+  <div class="card stat"><div class="n">~120 МБ</div><div class="d">памяти у Earshot, пока он слушает и различает голоса</div></div>
+  <div class="card stat"><div class="n">×130</div><div class="d">быстрее реального времени: 36 с разговора за 0.27 с</div></div>
+  <div class="card stat"><div class="n">~10%</div><div class="d">одного ядра CPU при постоянном прослушивании двух источников</div></div>
+  <div class="card stat"><div class="n">0 байт</div><div class="d">звука и текста уходит в сеть, если ассистент — Ollama на этом Mac</div></div>
+</div>
+
+<h2>Как это выглядит</h2>
+<p class="lead">Меню в статус-баре, окно с вопросами и лентой, настройки.</p>
+<div class="duo">
+  <figure class="card"><img src="img/menu.png" alt="Меню Earshot: слушает, уровни микрофона и системного звука, последние реплики с именами говорящих, быстрые вопросы">
+    <figcaption><b>Меню.</b> Что слушается и с каким уровнем, последние реплики с именами говорящих, пауза, быстрые вопросы.</figcaption></figure>
+  <figure class="card"><img src="img/ask.png" alt="Окно «Спросить»: вопрос о задачах за последний час, ответ списком с именами и временем">
+    <figcaption><b>«Спросить».</b> Окно времени (30 минут, час, 3 часа, сегодня, рабочий день, вчера), готовые шаблоны и свой вопрос.
+      Ответ идёт потоком, со ссылками на время реплик и именами людей.</figcaption></figure>
+</div>
+<figure class="card" style="margin-top:14px"><img src="img/feed.png" alt="Лента за сегодня: время, источник, имя говорящего, текст; у трёх реплик кнопка воспроизведения">
+  <figcaption><b>Лента по дням.</b> Время, источник (синий микрофон — рядом с тобой, оранжевый динамик — звонок), имя говорящего, текст.
+    ▶ проигрывает сохранённый звук фразы. Поиск, удаление реплики, «забыть последние 5/30 минут», удаление дня.</figcaption></figure>
+
+<div class="grid g2" style="margin-top:14px">
+  <figure class="card"><img src="img/settings-general.png" alt="Настройки, Основные: разрешения на микрофон и запись системного звука, запуск при входе, что слушать, рабочий день">
+    <figcaption><b>Основные.</b> Разрешения видно сразу, одна кнопка их запрашивает. Какой микрофон слушать, системный звук только во время звонков,
+      часы рабочего дня, запуск при входе.</figcaption></figure>
+  <figure class="card"><img src="img/settings-speech.png" alt="Настройки, Распознавание: живой уровень микрофона с отметкой порога, модели распознавания">
+    <figcaption><b>Распознавание.</b> Живой уровень микрофона с отметкой порога громкости: тихая далёкая речь не распознаётся.
+      Модели: скачать, удалить, выбрать, размер на диске.</figcaption></figure>
+  <figure class="card"><img src="img/settings-speakers.png" alt="Настройки, Говорящие: похожесть голосов, имя владельца, образец голоса, имена сегодня: Анна и Mark угаданы">
+    <figcaption><b>Говорящие.</b> Твоё имя на разных языках, образец голоса, порог «похожести». Имена дня угаданы ассистентом, любое можно поправить руками.</figcaption></figure>
+  <figure class="card"><img src="img/settings-assistant.png" alt="Настройки, Ассистент: эндпоинт Ollama, модель qwen3:4b-instruct, контекст 32K около 7.5 ГБ, саммари рабочего дня в 19:00">
+    <figcaption><b>Ассистент.</b> Любой OpenAI-совместимый сервер, у вариантов контекста подписана память. Саммари рабочего дня уведомлением.</figcaption></figure>
+</div>
+<figure class="card" style="margin-top:14px; max-width: 560px"><img src="img/settings-data.png" alt="Настройки, Данные: папка реплик, срок хранения, сохранение звука фраз на 7 дней, размер">
+  <figcaption><b>Данные.</b> Где лежит текст и сколько занимает, сколько хранить, сохранять ли звук фраз и сколько дней.</figcaption></figure>
+
+<h2>Как звук становится ответом</h2>
+<p class="lead">Две дорожки: запись (всё время, на этом Mac) и чтение (когда ты спрашиваешь).</p>
+<div class="card diagram">
+  <svg viewBox="0 0 1080 360" role="img" aria-label="Схема: микрофон и системный звук, ворота звонка, 16 кГц, VAD, фраза, ворота громкости, Parakeet, голос, реплика и звук на диск; при вопросе: фильтр эха, имена, ассистент, Ollama">
+    <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/></marker></defs>
+    <text x="14" y="20" class="lane">ЗАПИСЬ · ПОСТОЯННО</text>
+    <rect class="hot" x="14" y="34" width="150" height="50" rx="10"/><text x="26" y="55">Микрофон</text><text x="26" y="72" class="sub">IOProc на выбранном входе</text>
+    <rect class="hot" x="14" y="104" width="150" height="50" rx="10"/><text x="26" y="125">Системный звук</text><text x="26" y="142" class="sub">process tap, звук звонка</text>
+    <rect class="gate" x="190" y="104" width="118" height="50" rx="10"/><text x="202" y="125">Идёт звонок?</text><text x="202" y="142" class="sub">кто-то держит микрофон</text>
+    <rect class="box" x="334" y="68" width="104" height="50" rx="10"/><text x="346" y="89">16 кГц моно</text><text x="346" y="106" class="sub">ресемплер</text>
+    <rect class="box" x="462" y="68" width="104" height="50" rx="10"/><text x="474" y="89">Silero VAD</text><text x="474" y="106" class="sub">куски по 256 мс</text>
+    <rect class="box" x="590" y="68" width="104" height="50" rx="10"/><text x="602" y="89">Фраза</text><text x="602" y="106" class="sub">до паузы 0.8 с</text>
+    <rect class="gate" x="718" y="68" width="110" height="50" rx="10"/><text x="730" y="89">Громко?</text><text x="730" y="106" class="sub">порог для микрофона</text>
+    <rect class="hot" x="852" y="34" width="210" height="50" rx="10"/><text x="864" y="55">Parakeet → текст</text><text x="864" y="72" class="sub">Neural Engine, ru/en</text>
+    <rect class="hot" x="852" y="104" width="210" height="50" rx="10"/><text x="864" y="125">WeSpeaker → голос</text><text x="864" y="142" class="sub">«Собеседник 2», «Рядом 1», «Я»</text>
+    <path class="arrow" d="M164 59 C250 59 290 80 332 88"/><path class="arrow" d="M164 129 L188 129"/><path class="arrow" d="M308 129 C322 129 322 104 332 100"/>
+    <path class="arrow" d="M438 93 L460 93"/><path class="arrow" d="M566 93 L588 93"/><path class="arrow" d="M694 93 L716 93"/>
+    <path class="arrow" d="M828 86 C840 70 840 60 850 59"/><path class="arrow" d="M828 100 C840 116 840 126 850 129"/>
+    <rect class="box" x="852" y="176" width="210" height="50" rx="10"/><text x="864" y="197">Реплика → JSONL по дням</text><text x="864" y="214" class="sub">+ звук фразы AAC, если включено</text>
+    <path class="arrow" d="M957 154 L957 174"/>
+    <line class="sep" x1="14" y1="248" x2="1066" y2="248"/>
+    <text x="14" y="272" class="lane">ЧТЕНИЕ · ПО ВОПРОСУ, В 19:00, РАЗ В НЕСКОЛЬКО МИНУТ ДЛЯ ИМЁН</text>
+    <rect class="box" x="852" y="288" width="210" height="50" rx="10"/><text x="864" y="309">Реплики окна</text><text x="864" y="326" class="sub">«последние 30 минут», «рабочий день»</text>
+    <rect class="box" x="640" y="288" width="186" height="50" rx="10"/><text x="652" y="309">Эхо и имена</text><text x="652" y="326" class="sub">дубль микрофона скрыт, метки → имена</text>
+    <rect class="box" x="428" y="288" width="186" height="50" rx="10"/><text x="440" y="309">Ассистент</text><text x="440" y="326" class="sub">влезает? иначе сжатие частями</text>
+    <rect class="hot" x="216" y="288" width="186" height="50" rx="10"/><text x="228" y="309">Ollama /api/chat</text><text x="228" y="326" class="sub">qwen3:4b, num_ctx 32K</text>
+    <rect class="box" x="14" y="288" width="176" height="50" rx="10"/><text x="26" y="309">Ответ потоком</text><text x="26" y="326" class="sub">окно, уведомление</text>
+    <path class="arrow" d="M957 226 L957 286"/><path class="arrow" d="M852 313 L828 313"/><path class="arrow" d="M640 313 L616 313"/>
+    <path class="arrow" d="M428 313 L404 313"/><path class="arrow" d="M216 313 L192 313"/>
+  </svg>
+</div>
+
+<div class="grid g3" style="margin-top:14px">
+  <div class="card"><div class="label">Звонки, а не видео</div>
+    <p style="margin-top:6px">Системный звук распознаётся, только пока другое приложение держит микрофон: Zoom, Meet, Telegram, FaceTime делают это весь звонок,
+      плееры никогда. Видео и музыка в ленту не попадают. Узнаётся через процессы Core Audio, раз в секунду.</p></div>
+  <div class="card"><div class="label">Кто есть кто</div>
+    <p style="margin-top:6px">Голос каждой фразы сравнивается с голосами дня. Имена ищет ассистент, но лишь <b>извлекает</b> обращения
+      («Hi Mark») и представления («это Анна»). Кто есть кто решает код: маленькая модель путает адресата с говорящим.</p></div>
+  <div class="card"><div class="label">Длинный день</div>
+    <p style="margin-top:6px">Если реплики окна не влезают в контекст, ассистент сначала сжимает их частями в заметки и отвечает по заметкам.
+      30 минут разговора (~14K токенов) влезают в 32K за один запрос.</p></div>
+</div>
+
+<h2>Затраты</h2>
+<p class="lead">Измерено на Mac с Apple Silicon и 48 ГБ памяти.</p>
+<div class="grid g2">
+  <div class="card">
+    <div class="label">Earshot</div>
+    <table style="margin-top:6px">
+      <tr><td>Память в работе</td><td><b>~120 МБ</b> (phys_footprint), пик ~400 МБ на старте, пока модель компилируется</td></tr>
+      <tr><td>CPU</td><td>~10% одного ядра: VAD и ресемплинг двух источников; распознавание только на фразах</td></tr>
+      <tr><td>Распознавание</td><td>36 с разговора за 0.27 с на Neural Engine; холодный старт модели ~30 с один раз, тёплый 0.1 с</td></tr>
+      <tr><td>Голоса</td><td>37 мс на фразу на CPU, ~70 МБ</td></tr>
+      <tr><td>Сеть</td><td>только скачивание моделей с HuggingFace и вопрос к эндпоинту ассистента</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <div class="label">Диск</div>
+    <table style="margin-top:6px">
+      <tr><td>Parakeet v3 / Ultra / Redux</td><td>461 / 603 / ~220 МБ, одна выбранная</td></tr>
+      <tr><td>Silero VAD, WeSpeaker</td><td>1 МБ, 13 МБ</td></tr>
+      <tr><td>Текст</td><td>десятки КБ в день, JSONL по дням, хранится 30 дней по умолчанию</td></tr>
+      <tr><td>Звук фраз (если включён)</td><td>AAC 32 кбит/с: ~4 КБ на секунду речи, час речи ≈ 14 МБ</td></tr>
+      <tr><td>Модель ассистента</td><td>qwen3:4b-instruct в Ollama: 2.5 ГБ</td></tr>
+    </table>
+  </div>
+</div>
+<div class="card" style="margin-top:14px">
+  <div class="label">Ассистент: qwen3:4b-instruct в Ollama по размеру контекста</div>
+  <table style="margin-top:6px">
+    <thead><tr><th>Контекст</th><th>Память модели</th><th>Закреплено в системе</th><th>Ответ целиком</th><th>Генерация</th></tr></thead>
+    <tbody>
+      <tr><td>8K</td><td>3.9 ГБ</td><td>8.2 ГБ</td><td>5.5 с (5.6K токенов)</td><td>98 ток/с</td></tr>
+      <tr><td>16K</td><td>5.1 ГБ</td><td>10.5 ГБ</td><td>13 с (10.9K)</td><td>84 ток/с</td></tr>
+      <tr class="hl"><td><b>32K</b>, по умолчанию</td><td>7.5 ГБ</td><td>11.7 ГБ</td><td>39 с (21.7K)</td><td>68 ток/с</td></tr>
+      <tr><td>64K</td><td>12 ГБ</td><td>18.8 ГБ</td><td>75 с (29.4K)</td><td>30 ток/с</td></tr>
+      <tr><td>256K (дефолт Ollama на 48 ГБ)</td><td>42 ГБ</td><td>39 из 40.7 ГБ</td><td colspan="2">звук системы перестаёт запускаться</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="margin:8px 0 0">Поэтому Earshot ходит в Ollama через её родной API и сам задаёт размер контекста
+    (<a href="../adr/0013-ollama-native-api-with-num-ctx.md">ADR-0013</a>). Модель держится в памяти 5 минут после вопроса.
+    Вызовы ассистента: твои вопросы, саммари в конце рабочего дня, короткое извлечение имён не чаще раза в 3 минуты, пока идёт разговор.</p>
+</div>
+
+<h2>Приватность</h2>
+<div class="grid g3">
+  <div class="card"><h3>Звук</h3><p class="muted">Не уходит с Mac никогда. На диск пишется только по желанию и только звук фраз с речью, на 1–30 дней.</p></div>
+  <div class="card"><h3>Текст</h3><p class="muted">Лежит в <code>~/Library/Application Support/Earshot</code>. Уходит только на эндпоинт ассистента и только когда нужен ответ. Если эндпоинт не локальный, в настройках горит предупреждение.</p></div>
+  <div class="card"><h3>Разрешения</h3><p class="muted">Микрофон и «Запись системного звука» (не «Запись экрана»). Статус виден в настройках, без разрешения источник просто не слушается.</p></div>
+</div>
+
+<h2>Из чего собран</h2>
+<div class="card">
+  <table>
+    <thead><tr><th style="width:30%">Где</th><th>Что делает</th></tr></thead>
+    <tbody>
+      <tr><td><code>EarshotKit/…/Capture/</code></td><td>Микрофон (IOProc), системный звук (process tap), ресемплер, разрешения, процессы со звуком</td></tr>
+      <tr><td><code>SpeechSegmenter</code>, <code>SpeechPipeline</code></td><td>VAD → фразы, громкость фразы, порог, очередь на источник, настройки на лету</td></tr>
+      <tr><td><code>Transcriber</code>, <code>SpeechModel</code></td><td>Parakeet через FluidAudio: скачать, загрузить, распознать</td></tr>
+      <tr><td><code>SpeakerIdentifier</code></td><td>Голоса дня: эмбеддинг WeSpeaker, метки, образец владельца, состояние на диске</td></tr>
+      <tr><td><code>TranscriptStore</code>, <code>AudioClipStore</code></td><td>JSONL по дням, звук фраз AAC, сроки хранения</td></tr>
+      <tr><td><code>Assistant/</code></td><td>OpenAI-совместимый клиент и родной API Ollama, сжатие длинных окон, извлечение имён</td></tr>
+      <tr><td><code>Earshot/</code></td><td>SwiftUI: меню, окно, настройки; <code>AppModel</code> связывает всё и следит за звонками, саммари, Dock</td></tr>
+      <tr><td><code>earshot-cli</code></td><td>Тот же код без UI: <code>transcribe</code>, <code>models</code>, <code>ask</code></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2>Решения</h2>
+<div class="card">
+  <ul class="tight">
+    <li><a href="../adr/0001-parakeet-v3-via-fluidaudio.md">0001</a> Parakeet через FluidAudio (Apple SpeechTranscriber не знает русского) ·
+      <a href="../adr/0002-model-catalogue-and-storage.md">0002</a> модели в Application Support</li>
+    <li><a href="../adr/0003-vad-gating-no-audio-on-disk.md">0003</a> распознаём только речь, порог громкости ·
+      <a href="../adr/0004-system-audio-via-process-taps.md">0004</a> системный звук через process tap ·
+      <a href="../adr/0005-builtin-mic-by-default.md">0005</a> встроенный микрофон по умолчанию (AirPods не уходят в гарнитуру)</li>
+    <li><a href="../adr/0006-echo-removed-on-read.md">0006</a> эхо убираем при чтении ·
+      <a href="../adr/0007-jsonl-per-day-storage.md">0007</a> JSONL по дням ·
+      <a href="../adr/0008-openai-compatible-llm.md">0008</a> OpenAI-совместимый ассистент ·
+      <a href="../adr/0009-map-reduce-over-token-budget.md">0009</a> сжатие по бюджету токенов</li>
+    <li><a href="../adr/0010-xcodegen-plus-local-package.md">0010</a> XcodeGen и локальный пакет ·
+      <a href="../adr/0011-no-sandbox-dev-signing.md">0011</a> без песочницы ·
+      <a href="../adr/0012-system-audio-permission-via-private-tcc.md">0012</a> статус разрешения на системный звук</li>
+    <li><a href="../adr/0013-ollama-native-api-with-num-ctx.md">0013</a> Ollama с размером контекста ·
+      <a href="../adr/0014-microphone-via-ioproc.md">0014</a> микрофон через IOProc ·
+      <a href="../adr/0015-system-audio-only-during-calls.md">0015</a> системный звук только в звонках ·
+      <a href="../adr/0016-optional-phrase-audio.md">0016</a> звук фраз по желанию ·
+      <a href="../adr/0017-speakers-by-voice-and-names-from-addresses.md">0017</a> голоса и имена</li>
+  </ul>
+  <p class="muted" style="margin:10px 0 0">Словарь: <a href="../../CONTEXT.md">CONTEXT.md</a>. Сборка и запуск: <a href="../../README.md">README.md</a>.</p>
+</div>
+
+<h2>Собрать, запустить, переснять</h2>
+<div class="grid g2">
+  <div class="card">
+    <ol class="steps">
+      <li><code>make test</code>: 29 тестов ядра</li>
+      <li><code>make run</code>: собрать Release, положить в /Applications, запустить</li>
+      <li><code>ollama pull qwen3:4b-instruct</code>: модель ассистента</li>
+      <li>При первом запуске разрешить микрофон и запись системного звука, модель распознавания скачается сама</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>Эти скриншоты</h3>
+    <p class="muted">Debug-сборка понимает <code>EARSHOT_DATA</code> (другая папка данных), <code>EARSHOT_OPEN=main|menu|settings</code>,
+      <code>EARSHOT_PAGE=feed</code>, <code>EARSHOT_ASK="вопрос"</code>. Демо-день создаёт <code>scripts/make-demo-data.py</code>, команда запуска — в его описании.</p>
+  </div>
+</div>
+
+<h2>Ограничения</h2>
+<div class="card">
+  <ul class="tight">
+    <li>Звонок без открытого микрофона (только слушаешь вебинар) не распознаётся, пока включено «только во время звонков».</li>
+    <li>Голоса настроены на синтетической речи: на реальных звонках может понадобиться подвинуть «похожесть голосов».</li>
+    <li>Без образца голоса весь микрофон — «Я», люди рядом не различаются.</li>
+    <li>Статус разрешения на системный звук читается приватным вызовом TCC; если macOS его уберёт, статус станет «не удалось проверить».</li>
+    <li>Пауза не переживает перезапуск, ответы ассистента живут до закрытия приложения.</li>
+  </ul>
+</div>
+
+</main>
+</body>
+</html>

@@ -127,7 +127,11 @@ public enum EarshotPaths {
             .appending(path: "Earshot", directoryHint: .isDirectory)
     }
     public static var models: URL { root.appending(path: "Models", directoryHint: .isDirectory) }
-    public static var transcripts: URL { root.appending(path: "Transcripts", directoryHint: .isDirectory) }
-    public static var audio: URL { root.appending(path: "Audio", directoryHint: .isDirectory) }
-    public static var speakers: URL { root.appending(path: "Speakers", directoryHint: .isDirectory) }
+    /// What Earshot heard. EARSHOT_DATA points it to another folder (demo screenshots); models stay shared.
+    public static var data: URL {
+        ProcessInfo.processInfo.environment["EARSHOT_DATA"].map { URL(filePath: $0, directoryHint: .isDirectory) } ?? root
+    }
+    public static var transcripts: URL { data.appending(path: "Transcripts", directoryHint: .isDirectory) }
+    public static var audio: URL { data.appending(path: "Audio", directoryHint: .isDirectory) }
+    public static var speakers: URL { data.appending(path: "Speakers", directoryHint: .isDirectory) }
 }
