@@ -121,4 +121,28 @@ private func u(_ start: String, _ seconds: TimeInterval = 3, _ source: Source = 
         #expect(phrases.allSatisfy { $0.duration >= 2 && $0.duration < 2.3 })
         #expect(long.flush() != nil, "the rest is returned on flush")
     }
+
+    @Test func speechLevelIgnoresQuietChunks() {
+        // Speech chunks at amplitude 0.1 (-20 dBFS), quiet tail at 0.001: the level is the speech's.
+        var s = SpeechSegmenter(source: .microphone)
+        let loud = [Float](repeating: 0.1, count: 4096)
+        let quiet = [Float](repeating: 0.001, count: 4096)
+        var phrase: Phrase?
+        for (i, p) in [Float](arrayLiteral: 0.9, 0.9, 0.9, 0.1, 0.1, 0.1, 0.1).enumerated() {
+            phrase = s.push(p > 0.5 ? loud : quiet, probability: p, at: t0.addingTimeInterval(Double(i) * 0.256)) ?? phrase
+        }
+        let level = try! #require(phrase).speechLevel
+        #expect(abs(level - -20) < 0.1)
+    }
+
+    @Test func quietMicrophonePhrasesAreGated() {
+        let quiet = Phrase(source: .microphone, start: t0, samples: [], speechLevel: -55)
+        let loud = Phrase(source: .microphone, start: t0, samples: [], speechLevel: -30)
+        let system = Phrase(source: .system, start: t0, samples: [], speechLevel: -70)
+        let gated = SpeechPipeline.Settings(minMicrophoneLevel: -50)
+        #expect(!gated.accepts(quiet))
+        #expect(gated.accepts(loud))
+        #expect(gated.accepts(system), "system audio is never gated")
+        #expect(SpeechPipeline.Settings().accepts(quiet), "no gate by default")
+    }
 }

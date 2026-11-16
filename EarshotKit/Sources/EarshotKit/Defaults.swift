@@ -6,6 +6,8 @@ public enum DefaultsKey {
 
     public static let microphoneEnabled = "microphoneEnabled"
     public static let systemEnabled = "systemEnabled"
+    /// Recognize system audio only while another app uses the microphone (a call), not videos or music.
+    public static let systemOnlyDuringCalls = "systemOnlyDuringCalls"
     /// Core Audio device UID; empty = built-in microphone, "default" = system default input.
     public static let microphoneUID = "microphoneUID"
     public static let speechModel = "speechModel"
@@ -13,6 +15,9 @@ public enum DefaultsKey {
     public static let language = "language"
     public static let vadThreshold = "vadThreshold"
     public static let silenceSeconds = "silenceSeconds"
+    /// Drop microphone phrases quieter than `minMicLevel` (dBFS).
+    public static let micGate = "micGate"
+    public static let minMicLevel = "minMicLevel"
     public static let echoFilter = "echoFilter"
     public static let retentionDays = "retentionDays"
 
@@ -28,6 +33,7 @@ public enum DefaultsValue {
     public static let llmContextTokens = 8192
     public static let vadThreshold = 0.5
     public static let silenceSeconds = 0.8
+    public static let minMicLevel = -50.0
     public static let retentionDays = 30
     public static let workdayStartHour = 9
     public static let workdayEndHour = 19
@@ -37,11 +43,14 @@ public enum DefaultsValue {
         defaults.register(defaults: [
             DefaultsKey.microphoneEnabled: true,
             DefaultsKey.systemEnabled: true,
+            DefaultsKey.systemOnlyDuringCalls: true,
             DefaultsKey.microphoneUID: "",
             DefaultsKey.speechModel: SpeechModel.default.rawValue,
             DefaultsKey.language: LanguageHint.auto.rawValue,
             DefaultsKey.vadThreshold: vadThreshold,
             DefaultsKey.silenceSeconds: silenceSeconds,
+            DefaultsKey.micGate: true,
+            DefaultsKey.minMicLevel: minMicLevel,
             DefaultsKey.echoFilter: true,
             DefaultsKey.retentionDays: retentionDays,
             DefaultsKey.llmBaseURL: llmBaseURL,
@@ -70,7 +79,8 @@ extension UserDefaults {
             segmenter: .init(
                 threshold: Float(double(forKey: DefaultsKey.vadThreshold)),
                 silence: double(forKey: DefaultsKey.silenceSeconds)),
-            language: LanguageHint(rawValue: string(forKey: DefaultsKey.language) ?? "") ?? .auto)
+            language: LanguageHint(rawValue: string(forKey: DefaultsKey.language) ?? "") ?? .auto,
+            minMicrophoneLevel: bool(forKey: DefaultsKey.micGate) ? Float(double(forKey: DefaultsKey.minMicLevel)) : nil)
     }
 }
 

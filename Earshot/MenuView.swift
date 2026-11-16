@@ -120,6 +120,10 @@ private struct SourceRow: View {
             HStack {
                 Image(systemName: source.symbol).frame(width: 18)
                 Text(name).lineLimit(1)
+                if source == .system, model.waitingForCall {
+                    Text("ждёт звонка").font(.caption).foregroundStyle(.secondary)
+                        .help("Системный звук распознаётся, только пока другое приложение использует микрофон")
+                }
                 Spacer()
                 if isOn, model.engine == .listening, model.captureProblems[source] == nil {
                     LevelMeter(source: source).frame(width: 64)
@@ -138,17 +142,44 @@ private struct SourceRow: View {
     }
 }
 
-/// Live input level; polls the router a few times a second only while visible.
+/// Live input level in dBFS; polls the router a few times a second only while visible.
 struct LevelMeter: View {
     @Environment(AppModel.self) private var model
     let source: Source
+    /// Marker for the microphone gate, dBFS.
+    var threshold: Double?
+    var showsValue = false
+
+    static let floor = -70.0
+
+    static func fraction(_ decibels: Double) -> Double { min(max((decibels - floor) / -floor, 0), 1) }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.15)) { _ in
-            let decibels = 20 * log10(max(model.router.level(source), 1e-5))
-            ProgressView(value: Double(min(max((decibels + 60) / 60, 0), 1)))
-                .controlSize(.small)
-                .accessibilityLabel("Уровень: \(source.title)")
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let decibels = Double(20 * log10(max(model.router.level(source), 1e-6)))
+            let below = threshold.map { decibels < $0 } ?? false
+            HStack(spacing: 8) {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.quaternary)
+                        Capsule().fill(below ? Color.secondary : Color.green)
+                            .frame(width: geometry.size.width * Self.fraction(decibels))
+                        if let threshold {
+                            Rectangle().fill(.primary).frame(width: 2)
+                                .offset(x: geometry.size.width * Self.fraction(threshold) - 1)
+                        }
+                    }
+                }
+                .frame(height: 6)
+                if showsValue {
+                    Text(decibels <= Self.floor ? "тишина" : "\(Int(decibels.rounded())) дБ")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        .frame(width: 56, alignment: .trailing)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Уровень: \(source.title)")
+            .accessibilityValue("\(Int(decibels.rounded())) дБ")
         }
     }
 }

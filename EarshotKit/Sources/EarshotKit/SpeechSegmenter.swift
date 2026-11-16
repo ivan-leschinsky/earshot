@@ -8,6 +8,8 @@ public struct Phrase: Sendable {
     public var start: Date
     /// 16 kHz mono.
     public var samples: [Float]
+    /// Loudness of the speech in the phrase (chunks VAD counted as speech), dBFS.
+    public var speechLevel: Float = -160
 
     public var duration: TimeInterval { Double(samples.count) / Self.sampleRate }
     public var end: Date { start.addingTimeInterval(duration) }
@@ -41,6 +43,9 @@ public struct SpeechSegmenter: Sendable {
     private var current: Phrase?
     private var speech: TimeInterval = 0
     private var quiet: TimeInterval = 0
+    /// Sum of squares and sample count of the speech chunks, for `Phrase.speechLevel`.
+    private var energy = 0.0
+    private var energyCount = 0
 
     public init(source: Source, config: Config = Config()) {
         self.source = source
@@ -58,6 +63,9 @@ public struct SpeechSegmenter: Sendable {
                 speech = length
                 quiet = 0
                 preRoll = nil
+                energy = 0
+                energyCount = 0
+                addEnergy(chunk)
             } else {
                 preRoll = (chunk, start)
             }
@@ -68,6 +76,7 @@ public struct SpeechSegmenter: Sendable {
         if probability >= config.threshold - config.hysteresis {
             speech += length
             quiet = 0
+            addEnergy(chunk)
         } else {
             quiet += length
         }
@@ -84,7 +93,13 @@ public struct SpeechSegmenter: Sendable {
             speech = 0
             quiet = 0
         }
-        guard let phrase = current, speech >= config.minSpeech else { return nil }
+        guard var phrase = current, speech >= config.minSpeech else { return nil }
+        if energyCount > 0 { phrase.speechLevel = Float(10 * log10(max(energy / Double(energyCount), 1e-16))) }
         return phrase
+    }
+
+    private mutating func addEnergy(_ chunk: [Float]) {
+        energy += chunk.reduce(0) { $0 + Double($1 * $1) }
+        energyCount += chunk.count
     }
 }

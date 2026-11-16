@@ -10,7 +10,18 @@ import os
 final class AudioRouter: Sendable {
     private struct State {
         var pipeline: SpeechPipeline?
-        var levels: [Source: Float] = [:]
+        /// Sources whose audio reaches the pipeline as silence (system audio outside calls).
+        var muted: Set<Source> = []
+        /// Last level per source and when it was measured; it decays between buffers so meters don't flicker.
+        var levels: [Source: (value: Float, time: TimeInterval)] = [:]
+    }
+
+    /// Half-life of the meter's fall, seconds.
+    private static let halfLife = 0.15
+
+    private static func decayed(_ level: (value: Float, time: TimeInterval)?, at now: TimeInterval) -> Float {
+        guard let level else { return 0 }
+        return level.value * Float(pow(0.5, (now - level.time) / halfLife))
     }
 
     private let state = Mutex(State())
@@ -19,20 +30,31 @@ final class AudioRouter: Sendable {
         state.withLock {
             $0.pipeline = pipeline
             $0.levels = [:]
+            $0.muted = []
+        }
+    }
+
+    func mute(_ source: Source, _ muted: Bool) {
+        state.withLock {
+            if muted { $0.muted.insert(source) } else { $0.muted.remove(source) }
         }
     }
 
     func feed(_ samples: [Float], from source: Source, start: Date) {
         let level = AudioLevel.rms(samples)
-        let pipeline = state.withLock {
-            $0.levels[source] = level
-            return $0.pipeline
+        let now = ProcessInfo.processInfo.systemUptime
+        let (pipeline, muted) = state.withLock {
+            $0.levels[source] = (max(level, Self.decayed($0.levels[source], at: now)), now)
+            return ($0.pipeline, $0.muted.contains(source))
         }
-        pipeline?.feed(samples, from: source, start: start)
+        // Silence instead of nothing: the phrase in progress ends the usual way.
+        pipeline?.feed(muted ? [Float](repeating: 0, count: samples.count) : samples, from: source, start: start)
     }
 
+    /// Current level, 0...1 RMS.
     func level(_ source: Source) -> Float {
-        state.withLock { $0.levels[source] ?? 0 }
+        let now = ProcessInfo.processInfo.systemUptime
+        return state.withLock { Self.decayed($0.levels[source], at: now) }
     }
 }
 
@@ -86,6 +108,8 @@ final class AppModel {
     /// Access to each source; refreshed by `refreshPermissions()`.
     private(set) var permissions: [Source: PermissionState] = [:]
     private(set) var microphoneName: String?
+    /// System audio is captured but not recognized until a call starts (`systemOnlyDuringCalls`).
+    private(set) var waitingForCall = false
     var page: Page? = .ask
     var answers: [Answer] = []
     private(set) var askingID: UUID?
@@ -112,6 +136,7 @@ final class AppModel {
     private var appliedRetention: Int?
     private var askTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
+    private var callWatch: Task<Void, Never>?
     /// Sources not started because access is missing.
     private(set) var blocked: Set<Source> = []
 
@@ -120,6 +145,7 @@ final class AppModel {
         var microphone: Bool
         var system: Bool
         var microphoneUID: String
+        var systemOnlyDuringCalls: Bool
         var model: String
         var pipeline: SpeechPipeline.Settings
 
@@ -127,6 +153,7 @@ final class AppModel {
             microphone = defaults.bool(forKey: DefaultsKey.microphoneEnabled)
             system = defaults.bool(forKey: DefaultsKey.systemEnabled)
             microphoneUID = defaults.string(forKey: DefaultsKey.microphoneUID) ?? ""
+            systemOnlyDuringCalls = defaults.bool(forKey: DefaultsKey.systemOnlyDuringCalls)
             model = defaults.string(forKey: DefaultsKey.speechModel) ?? ""
             pipeline = defaults.pipelineSettings
         }
@@ -186,6 +213,9 @@ final class AppModel {
         applied = settings
         retryTask?.cancel()
         retryTask = nil
+        callWatch?.cancel()
+        callWatch = nil
+        waitingForCall = false
         microphone?.stop()
         microphone = nil
         system?.stop()
@@ -223,6 +253,7 @@ final class AppModel {
         self.pipeline = pipeline
         router.connect(pipeline)
         await startCapture(settings)
+        if settings.system, settings.systemOnlyDuringCalls { watchCalls() }
         engine = .listening
     }
 
@@ -275,6 +306,22 @@ final class AppModel {
         } catch {
             captureProblems[source] = "Не удалось запустить: \(error.localizedDescription)"
             log.error("\(source.rawValue, privacy: .public) capture failed: \(error)")
+        }
+    }
+
+    /// Lets system audio through only while another app uses the microphone (ADR-0015).
+    private func watchCalls() {
+        callWatch = Task {
+            while !Task.isCancelled {
+                let waiting = !AudioProcesses.otherAppUsesMicrophone()
+                if waiting != waitingForCall {
+                    waitingForCall = waiting
+                    router.mute(.system, waiting)
+                    log.info("System audio \(waiting ? "muted: no call" : "on: a call started", privacy: .public)")
+                }
+                // ponytail: 1 s poll; Core Audio process-object listeners if this ever shows up in a profile.
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 

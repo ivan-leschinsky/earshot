@@ -10,10 +10,21 @@ public final class SpeechPipeline: Sendable {
     public struct Settings: Sendable, Equatable {
         public var segmenter = SpeechSegmenter.Config()
         public var language = LanguageHint.auto
+        /// Microphone phrases quieter than this (dBFS) are dropped before recognition: far, quiet speech is
+        /// mostly misheard. nil: no gate. System audio is never gated.
+        public var minMicrophoneLevel: Float?
 
-        public init(segmenter: SpeechSegmenter.Config = .init(), language: LanguageHint = .auto) {
+        public init(
+            segmenter: SpeechSegmenter.Config = .init(), language: LanguageHint = .auto, minMicrophoneLevel: Float? = nil
+        ) {
             self.segmenter = segmenter
             self.language = language
+            self.minMicrophoneLevel = minMicrophoneLevel
+        }
+
+        public func accepts(_ phrase: Phrase) -> Bool {
+            guard phrase.source == .microphone, let minMicrophoneLevel else { return true }
+            return phrase.speechLevel >= minMicrophoneLevel
         }
     }
 
@@ -69,6 +80,10 @@ public final class SpeechPipeline: Sendable {
         var pendingStart = Date()
 
         func deliver(_ phrase: Phrase) async {
+            guard settings.accepts(phrase) else {
+                log.debug("Dropped quiet phrase: \(phrase.speechLevel, format: .fixed(precision: 1)) dBFS")
+                return
+            }
             do {
                 let text = try await transcriber.transcribe(phrase.samples, language: settings.language)
                 guard text.contains(where: \.isLetter) else { return }

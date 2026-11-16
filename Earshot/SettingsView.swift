@@ -21,6 +21,7 @@ private struct GeneralSettings: View {
     @AppStorage(DefaultsKey.microphoneEnabled) private var microphoneOn = true
     @AppStorage(DefaultsKey.microphoneUID) private var microphoneUID = ""
     @AppStorage(DefaultsKey.systemEnabled) private var systemOn = true
+    @AppStorage(DefaultsKey.systemOnlyDuringCalls) private var systemOnlyDuringCalls = true
     @AppStorage(DefaultsKey.workdayStartHour) private var workdayStart = DefaultsValue.workdayStartHour
     @AppStorage(DefaultsKey.workdayEndHour) private var workdayEnd = DefaultsValue.workdayEndHour
     @State private var loginStatus = SMAppService.mainApp.status
@@ -62,6 +63,10 @@ private struct GeneralSettings: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 Toggle("Системный звук (собеседники в звонках)", isOn: $systemOn)
+                Toggle("Только во время звонков", isOn: $systemOnlyDuringCalls)
+                    .disabled(!systemOn)
+                Text("Системный звук распознаётся, только пока другое приложение держит микрофон (Zoom, Meet, Telegram, FaceTime). Видео и музыка в ленту не попадут. Вебинар, где вы только слушаете без микрофона, тоже не попадёт.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Рабочий день") {
                 Picker("Начало", selection: $workdayStart) {
@@ -155,9 +160,37 @@ private struct SpeechSettings: View {
     @AppStorage(DefaultsKey.vadThreshold) private var threshold = DefaultsValue.vadThreshold
     @AppStorage(DefaultsKey.silenceSeconds) private var silence = DefaultsValue.silenceSeconds
     @AppStorage(DefaultsKey.echoFilter) private var echoFilter = true
+    @AppStorage(DefaultsKey.micGate) private var micGate = true
+    @AppStorage(DefaultsKey.minMicLevel) private var minMicLevel = DefaultsValue.minMicLevel
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent(model.microphoneName ?? Source.microphone.title) {
+                    LevelMeter(source: .microphone, threshold: micGate ? minMicLevel : nil, showsValue: true)
+                        .frame(width: 260)
+                }
+                LabeledContent(Source.system.title) {
+                    LevelMeter(source: .system, showsValue: true).frame(width: 260)
+                }
+                Toggle("Не распознавать тихую речь с микрофона", isOn: $micGate)
+                Slider(value: $minMicLevel, in: -70 ... -25, step: 1) {
+                    Text("Порог: \(Int(minMicLevel)) дБ")
+                } minimumValueLabel: {
+                    Text("тише").font(.caption)
+                } maximumValueLabel: {
+                    Text("громче").font(.caption)
+                }
+                .disabled(!micGate)
+            } header: {
+                Text("Громкость")
+            } footer: {
+                Text("Скажите что-нибудь обычным голосом: полоса должна уходить правее отметки. Фразы, которые тише порога, не распознаются: это далёкая или тихая речь, которую модель чаще всего слышит неверно и додумывает. Системный звук порог не режет.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if model.engine != .listening {
+                Text("Уровни видны, пока Earshot слушает.").font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 ForEach(SpeechModel.allCases) { ModelRow(speech: $0, selected: $selected) }
                 if case .loading(let text, let progress) = model.engine {
