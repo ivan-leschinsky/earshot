@@ -47,6 +47,16 @@ struct MenuView: View {
                 case .starting:
                     Text("Запускаюсь…").font(.caption).foregroundStyle(.secondary)
                 }
+                ForEach(model.work) { work in
+                    let status = work.answerID.flatMap { id in model.answers.first { $0.id == id }?.status }
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text([work.title, status].compactMap(\.self).joined(separator: " · ")).lineLimit(1)
+                        Text(work.started, style: .timer).monospacedDigit()
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .help("Запрос к модели ассистента")
+                }
             }
             Spacer()
             Button(model.isPaused ? "Продолжить" : "Пауза", systemImage: model.isPaused ? "play.fill" : "pause.fill") {

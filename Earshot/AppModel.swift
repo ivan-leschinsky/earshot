@@ -102,6 +102,15 @@ final class AppModel {
         var error: String?
     }
 
+    /// A request to the LLM in flight, shown in the menu: background ones are otherwise invisible.
+    struct Work: Identifiable {
+        let id = UUID()
+        let title: String
+        /// The answer it fills, whose status tells the step ("Сжимаю часть 2 из 5…").
+        var answerID: UUID?
+        let started = Date()
+    }
+
     struct Template: Identifiable {
         var id: String { title }
         let title: String
@@ -136,6 +145,7 @@ final class AppModel {
     var page: Page? = .ask
     var answers: [Answer] = []
     private(set) var askingID: UUID?
+    private(set) var work: [Work] = []
     /// Download progress of models being fetched from settings.
     private(set) var downloads: [SpeechModel: Double] = [:]
     private(set) var downloadError: String?
@@ -493,7 +503,11 @@ final class AppModel {
         let recent = Array(today.suffix(80))
         let day = day
         guessTask = Task {
-            defer { guessTask = nil }
+            let workID = begin(Work(title: "Ищу имена говорящих"))
+            defer {
+                guessTask = nil
+                end(workID)
+            }
             do {
                 let assistant = Assistant(
                     client: LLMClient(endpoint: try await endpoint()),
@@ -634,6 +648,8 @@ final class AppModel {
     }
 
     private func run(_ id: UUID, question: String, window: TimeWindow) async {
+        let workID = begin(Work(title: answers.first { $0.id == id }?.question ?? question, answerID: id))
+        defer { end(workID) }
         func update(_ change: (inout Answer) -> Void) {
             if let index = answers.firstIndex(where: { $0.id == id }) { change(&answers[index]) }
         }
@@ -661,6 +677,13 @@ final class AppModel {
         }
         update { $0.status = nil }
     }
+
+    private func begin(_ item: Work) -> UUID {
+        work.append(item)
+        return item.id
+    }
+
+    private func end(_ id: UUID) { work.removeAll { $0.id == id } }
 
     // MARK: - Workday summary
 
