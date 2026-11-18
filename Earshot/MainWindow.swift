@@ -188,6 +188,7 @@ private struct DayView: View {
         Task {
             do {
                 _ = try await Task.detached { try clips.merge(picked, to: url) }.value
+                NSWorkspace.shared.activateFileViewerSelecting([url])
             } catch {
                 NSAlert(error: error).runModal()
             }

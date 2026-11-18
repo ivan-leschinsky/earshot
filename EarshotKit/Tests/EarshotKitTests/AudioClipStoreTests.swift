@@ -39,15 +39,16 @@ import Testing
         let start = Date(timeIntervalSince1970: 1_763_280_000)
         let second = (0..<16_000).map { Float(sin(Double($0) * 2 * .pi * 440 / 16_000)) * 0.3 }
         let first = Utterance(start: start, end: start + 1, source: .microphone, text: "раз")
-        let later = Utterance(start: start + 60, end: start + 61, source: .system, text: "два")
+        let soon = Utterance(start: start + 1.5, end: start + 2.5, source: .system, text: "два")
+        let later = Utterance(start: start + 60, end: start + 61, source: .system, text: "три")
         let silent = Utterance(start: start + 30, end: start + 31, source: .system, text: "без звука")
-        try store.save(second, for: first)
-        try store.save(second, for: later)
+        for utterance in [first, soon, later] { try store.save(second, for: utterance) }
 
         let merged = directory.appending(path: "merged.m4a")
-        #expect(try store.merge([later, silent, first], to: merged, pause: 0.5) == 2)
+        #expect(try store.merge([later, silent, soon, first], to: merged, maxPause: 2) == 3)
         let file = try AVAudioFile(forReading: merged)
-        #expect(abs(Double(file.length) / file.fileFormat.sampleRate - 2.5) < 0.2, "two clips and one pause")
+        // 1 s clip, real 0.5 s pause, 1 s clip, 57.5 s pause capped at 2 s, 1 s clip.
+        #expect(abs(Double(file.length) / file.fileFormat.sampleRate - 5.5) < 0.2, "three clips, real and capped pauses")
 
         // Overwrites an existing file, writes nothing when no clip exists.
         #expect(try store.merge([first], to: merged) == 1)

@@ -37,28 +37,35 @@ public struct AudioClipStore: Sendable {
         try file.write(from: buffer)
     }
 
-    /// Joins the clips of `utterances` in time order into one AAC file, `pause` seconds of silence between them.
-    /// Utterances without a clip are skipped. Returns how many clips went in; with none, writes nothing.
+    /// Joins the clips of `utterances` in time order into one AAC file, keeping the real pause between phrases
+    /// but no longer than `maxPause` seconds. Utterances without a clip are skipped. Returns how many clips went in;
+    /// with none, writes nothing.
     @discardableResult
-    public func merge(_ utterances: [Utterance], to destination: URL, pause: TimeInterval = 0.5) throws -> Int {
-        let clips = utterances.sorted { $0.start < $1.start }.map(url(for:))
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard !clips.isEmpty else { return 0 }
+    public func merge(_ utterances: [Utterance], to destination: URL, maxPause: TimeInterval = 2) throws -> Int {
+        let picked = utterances.sorted { $0.start < $1.start }.filter(exists)
+        guard !picked.isEmpty else { return 0 }
         try? FileManager.default.removeItem(at: destination)
         let output = try Self.aacFile(at: destination)
         let format = output.processingFormat
-        let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pause * format.sampleRate))!
+        let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(maxPause * format.sampleRate) + 1)!
         silence.frameLength = silence.frameCapacity
         silence.floatChannelData![0].update(repeating: 0, count: Int(silence.frameLength))
-        for (index, clip) in clips.enumerated() {
-            let input = try AVAudioFile(forReading: clip, commonFormat: .pcmFormatFloat32, interleaved: false)
+        var previousEnd: Date?
+        for utterance in picked {
+            let input = try AVAudioFile(forReading: url(for: utterance), commonFormat: .pcmFormatFloat32, interleaved: false)
             guard let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(input.length))
             else { continue }
             try input.read(into: buffer)
-            if index > 0, silence.frameLength > 0 { try output.write(from: silence) }
+            if let previousEnd {
+                // Phrases of two sources can overlap: no pause then.
+                let pause = min(max(utterance.start.timeIntervalSince(previousEnd), 0), maxPause)
+                silence.frameLength = AVAudioFrameCount(pause * format.sampleRate)
+                if silence.frameLength > 0 { try output.write(from: silence) }
+            }
             try output.write(from: buffer)
+            previousEnd = max(previousEnd ?? utterance.end, utterance.end)
         }
-        return clips.count
+        return picked.count
     }
 
     /// AAC 16 kHz mono, 32 kbit/s (ADR-0016).
