@@ -2,14 +2,15 @@
 import CoreAudio
 import os
 
-/// Microphone audio as 16 kHz mono chunks, via an IOProc on the chosen input device (ADR-0014).
+/// Microphone audio as 16 kHz mono chunks (and the same at 48 kHz for saved phrase audio), via an IOProc on the chosen input device (ADR-0014).
 ///
 /// Not AVAudioEngine: it builds its own aggregate of the default devices in the background, and choosing
 /// another input with `setDeviceID` races with that and fails to start ('what', -10877). A plain IOProc
 /// on the device is enough and is the same mechanism as `SystemAudioCapture`.
 @MainActor
 public final class MicrophoneCapture {
-    public typealias Handler = @Sendable (_ samples: [Float], _ start: Date) -> Void
+    /// `samples` at 16 kHz for speech, `clip` the same audio at `AudioClipStore.sampleRate`.
+    public typealias Handler = @Sendable (_ samples: [Float], _ clip: [Float], _ start: Date) -> Void
 
     /// "" = built-in microphone, "default" = system default input, otherwise a Core Audio device UID (ADR-0005).
     public var deviceSetting: String
@@ -45,7 +46,8 @@ public final class MicrophoneCapture {
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         try CoreAudioError.check(
             AudioObjectGetPropertyData(device, &address, 0, nil, &size, &description), "Read microphone format")
-        guard let format = AVAudioFormat(streamDescription: &description), let resampler = StreamResampler(from: format)
+        guard let format = AVAudioFormat(streamDescription: &description), let resampler = StreamResampler(from: format),
+            let clipResampler = StreamResampler(from: format, sampleRate: AudioClipStore.sampleRate)
         else { throw CaptureError.noInputDevice }
         sampleRate = format.sampleRate
 
@@ -56,13 +58,13 @@ public final class MicrophoneCapture {
                 // Only the first input stream: its format is the one read above.
                 guard input.pointee.mNumberBuffers > 0 else { return }
                 var list = AudioBufferList(mNumberBuffers: 1, mBuffers: input.pointee.mBuffers)
-                let samples = withUnsafeMutablePointer(to: &list) { pointer -> [Float] in
+                let (samples, clip) = withUnsafeMutablePointer(to: &list) { pointer -> ([Float], [Float]) in
                     guard let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: pointer, deallocator: nil)
-                    else { return [] }
-                    return resampler.convert(buffer)
+                    else { return ([], []) }
+                    return (resampler.convert(buffer), clipResampler.convert(buffer))
                 }
                 guard !samples.isEmpty else { return }
-                onSamples(samples, Date().addingTimeInterval(-Double(samples.count) / 16_000))
+                onSamples(samples, clip, Date().addingTimeInterval(-Double(samples.count) / Phrase.sampleRate))
             }, "Create microphone IO proc")
         do {
             try CoreAudioError.check(AudioDeviceStart(device, procID), "Start microphone")

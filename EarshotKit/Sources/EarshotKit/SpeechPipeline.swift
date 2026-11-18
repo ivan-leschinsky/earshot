@@ -116,7 +116,9 @@ public final class SpeechPipeline: Sendable {
         }
 
         for await (samples, start) in stream {
-            if pending.isEmpty { pendingStart = start }
+            // Re-anchored to every buffer's wall-clock time: counting samples alone drifts from the clock over hours,
+            // and saved phrase audio is cut from `RecentAudio` by these times.
+            pendingStart = start.addingTimeInterval(-Double(pending.count) / Phrase.sampleRate)
             pending += samples
             while pending.count >= chunkSize {
                 let chunk = Array(pending.prefix(chunkSize))

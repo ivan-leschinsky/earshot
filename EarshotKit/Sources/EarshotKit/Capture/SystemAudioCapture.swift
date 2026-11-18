@@ -5,7 +5,8 @@ import os
 /// Everything the Mac plays, as 16 kHz mono chunks, via a global Core Audio process tap (ADR-0004).
 @MainActor
 public final class SystemAudioCapture {
-    public typealias Handler = @Sendable (_ samples: [Float], _ start: Date) -> Void
+    /// `samples` at 16 kHz for speech, `clip` the same audio at `AudioClipStore.sampleRate`.
+    public typealias Handler = @Sendable (_ samples: [Float], _ clip: [Float], _ start: Date) -> Void
 
     private let onSamples: Handler
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -53,7 +54,9 @@ public final class SystemAudioCapture {
         var asbd = AudioStreamBasicDescription()
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         try CoreAudioError.check(AudioObjectGetPropertyData(tapID, &address, 0, nil, &size, &asbd), "Read tap format")
-        guard let format = AVAudioFormat(streamDescription: &asbd), let resampler = StreamResampler(from: format) else {
+        guard let format = AVAudioFormat(streamDescription: &asbd), let resampler = StreamResampler(from: format),
+            let clipResampler = StreamResampler(from: format, sampleRate: AudioClipStore.sampleRate)
+        else {
             throw CoreAudioError(status: -1, what: "Unsupported tap format")
         }
 
@@ -65,7 +68,7 @@ public final class SystemAudioCapture {
                 else { return }
                 let samples = resampler.convert(buffer)
                 guard !samples.isEmpty else { return }
-                onSamples(samples, Date().addingTimeInterval(-Double(samples.count) / 16_000))
+                onSamples(samples, clipResampler.convert(buffer), Date().addingTimeInterval(-Double(samples.count) / Phrase.sampleRate))
             }, "Create IO proc")
         try CoreAudioError.check(AudioDeviceStart(aggregateID, procID), "Start aggregate device")
         log.info("System audio tap started: \(format.sampleRate, format: .fixed(precision: 0)) Hz, \(format.channelCount) ch")

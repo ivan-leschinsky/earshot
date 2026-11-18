@@ -7,7 +7,8 @@ import Synchronization
 import UserNotifications
 import os
 
-/// Hands live audio to the current pipeline and keeps the last level per source for the meters.
+/// Hands live audio to the current pipeline, keeps the last level per source for the meters and, while phrase
+/// audio is saved, the last minute of each source at 48 kHz.
 /// Called from audio threads; the UI polls `level` only while a meter is on screen.
 final class AudioRouter: Sendable {
     private struct State {
@@ -18,6 +19,8 @@ final class AudioRouter: Sendable {
         var voiceSample: [Float]?
         /// Last level per source and when it was measured; it decays between buffers so meters don't flicker.
         var levels: [Source: (value: Float, time: TimeInterval)] = [:]
+        /// 48 kHz audio phrases are cut from once recognized; only while "Сохранять звук фраз" is on.
+        var recent: [Source: RecentAudio] = [:]
     }
 
     /// Half-life of the meter's fall, seconds.
@@ -35,6 +38,7 @@ final class AudioRouter: Sendable {
             $0.pipeline = pipeline
             $0.levels = [:]
             $0.muted = []
+            $0.recent = [:]
         }
     }
 
@@ -57,16 +61,29 @@ final class AudioRouter: Sendable {
         }
     }
 
-    func feed(_ samples: [Float], from source: Source, start: Date) {
+    /// `samples` at 16 kHz go to the pipeline, `clip` (the same audio at 48 kHz) to the recent audio.
+    func feed(_ samples: [Float], clip: [Float], from source: Source, start: Date) {
         let level = AudioLevel.rms(samples)
         let now = ProcessInfo.processInfo.systemUptime
+        let keepAudio = UserDefaults.standard.bool(forKey: DefaultsKey.keepAudio)
         let (pipeline, muted) = state.withLock {
             $0.levels[source] = (max(level, Self.decayed($0.levels[source], at: now)), now)
             if source == .microphone { $0.voiceSample?.append(contentsOf: samples) }
-            return ($0.pipeline, $0.muted.contains(source))
+            let muted = $0.muted.contains(source)
+            if keepAudio, !muted {
+                $0.recent[source, default: RecentAudio()].append(clip, start: start)
+            } else {
+                $0.recent[source] = nil
+            }
+            return ($0.pipeline, muted)
         }
         // Silence instead of nothing: the phrase in progress ends the usual way.
         pipeline?.feed(muted ? [Float](repeating: 0, count: samples.count) : samples, from: source, start: start)
+    }
+
+    /// 48 kHz audio of `source` between two times, nil when it is no longer kept.
+    func clip(_ source: Source, from start: Date, to end: Date) -> [Float]? {
+        state.withLock { $0.recent[source]?.samples(from: start, to: end) }
     }
 
     /// Current level, 0...1 RMS.
@@ -306,6 +323,7 @@ final class AppModel {
 
         let store = store
         let clips = clips
+        let router = router
         let speakers = speakers
         let log = log
         let pipeline = SpeechPipeline(transcriber: transcriber, vad: vad, settings: defaults.pipelineSettings) {
@@ -316,7 +334,17 @@ final class AppModel {
             }
             do { try await store.append(utterance) } catch { log.error("Saving utterance failed: \(error)") }
             if UserDefaults.standard.bool(forKey: DefaultsKey.keepAudio) {
-                do { try clips.save(samples, for: utterance) } catch { log.error("Saving audio failed: \(error)") }
+                // The phrase at 48 kHz; the 16 kHz samples it was recognized from if that audio is already gone.
+                let clip = router.clip(utterance.source, from: utterance.start, to: utterance.end)
+                do {
+                    if let clip {
+                        try clips.save(clip, for: utterance)
+                    } else {
+                        try clips.save(samples, sampleRate: Phrase.sampleRate, for: utterance)
+                    }
+                } catch {
+                    log.error("Saving audio failed: \(error)")
+                }
             }
             await self?.received(utterance)
         }
@@ -359,7 +387,7 @@ final class AppModel {
             return
         }
         let router = router
-        let feed: @Sendable ([Float], Date) -> Void = { router.feed($0, from: source, start: $1) }
+        let feed: MicrophoneCapture.Handler = { router.feed($0, clip: $1, from: source, start: $2) }
         do {
             switch source {
             case .microphone:

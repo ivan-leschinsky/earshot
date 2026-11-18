@@ -1,24 +1,27 @@
 @preconcurrency import AVFoundation
 import Accelerate
 
-/// Converts live buffers of any format to 16 kHz mono Float, keeping filter state between buffers.
-/// Used from one audio thread at a time.
+/// Converts live buffers of any format to mono Float at `sampleRate` (16 kHz for speech), keeping filter state
+/// between buffers. Used from one audio thread at a time.
 final class StreamResampler: @unchecked Sendable {
-    static let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
-
+    private let target: AVAudioFormat
     private let converter: AVAudioConverter
     private let ratio: Double
 
-    init?(from format: AVAudioFormat) {
-        guard format.sampleRate > 0, let converter = AVAudioConverter(from: format, to: Self.target) else { return nil }
+    init?(from format: AVAudioFormat, sampleRate: Double = Phrase.sampleRate) {
+        guard format.sampleRate > 0,
+            let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false),
+            let converter = AVAudioConverter(from: format, to: target)
+        else { return nil }
         converter.downmix = true
+        self.target = target
         self.converter = converter
-        ratio = Self.target.sampleRate / format.sampleRate
+        ratio = sampleRate / format.sampleRate
     }
 
     func convert(_ buffer: AVAudioPCMBuffer) -> [Float] {
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard buffer.frameLength > 0, let output = AVAudioPCMBuffer(pcmFormat: Self.target, frameCapacity: capacity)
+        guard buffer.frameLength > 0, let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity)
         else { return [] }
         nonisolated(unsafe) var consumed = false
         var error: NSError?
