@@ -182,7 +182,7 @@ private struct DayView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Audio]
         panel.nameFieldStringValue =
-            "Earshot \(SpeakerNames.dayName(day))\(first.start.formatted(time))–\(last.end.formatted(time)).m4a"
+            "Earshot \(SpeakerNames.dayName(day)) \(first.start.formatted(time))–\(last.end.formatted(time)).m4a"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let clips = model.clips
         Task {
