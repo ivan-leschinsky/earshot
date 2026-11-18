@@ -32,16 +32,44 @@ public struct AudioClipStore: Sendable {
         samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
 
         try FileManager.default.createDirectory(at: folder(for: utterance.start), withIntermediateDirectories: true)
+        // The file is finished when it goes out of scope.
+        let file = try Self.aacFile(at: url(for: utterance))
+        try file.write(from: buffer)
+    }
+
+    /// Joins the clips of `utterances` in time order into one AAC file, `pause` seconds of silence between them.
+    /// Utterances without a clip are skipped. Returns how many clips went in; with none, writes nothing.
+    @discardableResult
+    public func merge(_ utterances: [Utterance], to destination: URL, pause: TimeInterval = 0.5) throws -> Int {
+        let clips = utterances.sorted { $0.start < $1.start }.map(url(for:))
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !clips.isEmpty else { return 0 }
+        try? FileManager.default.removeItem(at: destination)
+        let output = try Self.aacFile(at: destination)
+        let format = output.processingFormat
+        let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pause * format.sampleRate))!
+        silence.frameLength = silence.frameCapacity
+        silence.floatChannelData![0].update(repeating: 0, count: Int(silence.frameLength))
+        for (index, clip) in clips.enumerated() {
+            let input = try AVAudioFile(forReading: clip, commonFormat: .pcmFormatFloat32, interleaved: false)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(input.length))
+            else { continue }
+            try input.read(into: buffer)
+            if index > 0, silence.frameLength > 0 { try output.write(from: silence) }
+            try output.write(from: buffer)
+        }
+        return clips.count
+    }
+
+    /// AAC 16 kHz mono, 32 kbit/s (ADR-0016).
+    private static func aacFile(at url: URL) throws -> AVAudioFile {
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: 16_000,
             AVNumberOfChannelsKey: 1,
             AVEncoderBitRateKey: 32_000,
         ]
-        // The file is finished when it goes out of scope.
-        let file = try AVAudioFile(
-            forWriting: url(for: utterance), settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        try file.write(from: buffer)
+        return try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
     }
 
     public func delete(_ utterance: Utterance) {

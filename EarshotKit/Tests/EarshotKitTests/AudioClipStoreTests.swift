@@ -31,4 +31,28 @@ import Testing
         store.delete(day: Calendar.current.startOfDay(for: start))
         #expect(!store.exists(utterance))
     }
+
+    @Test func mergesClipsInTimeOrderSkippingMissingOnes() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "clips-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AudioClipStore(directory: directory)
+        let start = Date(timeIntervalSince1970: 1_763_280_000)
+        let second = (0..<16_000).map { Float(sin(Double($0) * 2 * .pi * 440 / 16_000)) * 0.3 }
+        let first = Utterance(start: start, end: start + 1, source: .microphone, text: "раз")
+        let later = Utterance(start: start + 60, end: start + 61, source: .system, text: "два")
+        let silent = Utterance(start: start + 30, end: start + 31, source: .system, text: "без звука")
+        try store.save(second, for: first)
+        try store.save(second, for: later)
+
+        let merged = directory.appending(path: "merged.m4a")
+        #expect(try store.merge([later, silent, first], to: merged, pause: 0.5) == 2)
+        let file = try AVAudioFile(forReading: merged)
+        #expect(abs(Double(file.length) / file.fileFormat.sampleRate - 2.5) < 0.2, "two clips and one pause")
+
+        // Overwrites an existing file, writes nothing when no clip exists.
+        #expect(try store.merge([first], to: merged) == 1)
+        #expect(try AVAudioFile(forReading: merged).length < file.length)
+        #expect(try store.merge([silent], to: directory.appending(path: "none.m4a")) == 0)
+        #expect(!FileManager.default.fileExists(atPath: directory.appending(path: "none.m4a").path))
+    }
 }

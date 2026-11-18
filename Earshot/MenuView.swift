@@ -76,7 +76,7 @@ struct MenuView: View {
             if shown.isEmpty {
                 Text("Сегодня пока ничего не записано").font(.callout).foregroundStyle(.secondary)
             } else {
-                ForEach(shown) { UtteranceRow(utterance: $0, speaker: model.speakerName($0), compact: true) }
+                ForEach(shown) { UtteranceRow(utterance: $0, speaker: model.speakerName($0), compact: true).textSelection(.enabled) }
             }
         }
     }
@@ -225,7 +225,6 @@ struct UtteranceRow: View {
                 }
             }
                 .lineLimit(compact ? 2 : nil)
-                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(compact ? .callout : .body)

@@ -69,6 +69,8 @@ private struct DayView: View {
     @State private var player = ClipPlayer()
     @State private var search = ""
     @State private var confirmDelete = false
+    /// Rows picked with click, ⇧/⌘-click or ⌘A: copied, saved as one audio file or deleted together.
+    @State private var selection = Set<UUID>()
 
     private var isToday: Bool { day == model.day }
 
@@ -81,7 +83,7 @@ private struct DayView: View {
     var body: some View {
         let items = shown
         ScrollViewReader { proxy in
-            List(items) { utterance in
+            List(items, selection: $selection) { utterance in
                 HStack(alignment: .firstTextBaseline) {
                     UtteranceRow(utterance: utterance, speaker: model.speakerName(utterance, names: isToday ? nil : storedNames))
                     if model.clips.exists(utterance) {
@@ -93,15 +95,22 @@ private struct DayView: View {
                         .buttonStyle(.borderless)
                     }
                 }
-                    .contextMenu {
-                        Button("Скопировать") { copyToPasteboard(utterance.text) }
-                        Button("Удалить", role: .destructive) {
-                            Task {
-                                await model.delete(utterance)
-                                stored.removeAll { $0.id == utterance.id }
-                            }
-                        }
+            }
+            .contextMenu(forSelectionType: UUID.self) { ids in
+                let picked = items.filter { ids.contains($0.id) }
+                Button("Скопировать") { copyToPasteboard(picked.count == 1 ? picked[0].text : plainText(picked)) }
+                Button("Сохранить звук…") { saveAudio(picked) }
+                    .disabled(!picked.contains(where: model.clips.exists))
+                Button("Удалить", role: .destructive) {
+                    Task {
+                        for utterance in picked { await model.delete(utterance) }
+                        stored.removeAll { ids.contains($0.id) }
                     }
+                }
+            }
+            .onCopyCommand {
+                let picked = items.filter { selection.contains($0.id) }
+                return picked.isEmpty ? [] : [NSItemProvider(object: plainText(picked) as NSString)]
             }
             .onChange(of: items.last?.id, initial: true) { _, last in
                 if let last, search.isEmpty { proxy.scrollTo(last, anchor: .bottom) }
@@ -123,6 +132,10 @@ private struct DayView: View {
                 .help("Скопировать реплики дня")
                 .disabled(items.isEmpty)
             ShareLink(item: transcript).disabled(items.isEmpty)
+            let picked = selection.isEmpty ? items : items.filter { selection.contains($0.id) }
+            Button("Сохранить звук", systemImage: "waveform.badge.plus") { saveAudio(picked) }
+                .help(selection.isEmpty ? "Склеить звук всех реплик в один файл .m4a" : "Склеить звук выделенных реплик в один файл .m4a")
+                .disabled(!picked.contains(where: model.clips.exists))
             Menu("Удалить", systemImage: "trash") {
                 if isToday {
                     Button("Забыть последние 5 минут") { Task { await model.forget(minutes: 5) } }
@@ -158,6 +171,27 @@ private struct DayView: View {
             let speaker = model.speakerName(utterance, names: names).map { "\($0): " } ?? ""
             return "\(time) \(speaker)\(utterance.text)"
         }.joined(separator: "\n")
+    }
+
+    /// Asks where to save, then joins the saved sound of `picked` into one .m4a there.
+    private func saveAudio(_ picked: [Utterance]) {
+        guard let first = picked.first, let last = picked.last else { return }
+        let time = Date.VerbatimFormatStyle(
+            format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)",
+            timeZone: .current, calendar: .current)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.mpeg4Audio]
+        panel.nameFieldStringValue =
+            "Earshot \(SpeakerNames.dayName(day))\(first.start.formatted(time))–\(last.end.formatted(time)).m4a"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let clips = model.clips
+        Task {
+            do {
+                _ = try await Task.detached { try clips.merge(picked, to: url) }.value
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 }
 
