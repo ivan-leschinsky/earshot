@@ -27,12 +27,12 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
 
     public var summary: String {
         switch self {
-        case .gigaAMMultilingual: localized("Best for Russian mixed with English, 21 languages. Runs on the CPU, ~100 MB of memory.")
-        case .gigaAMV4: localized("Russian and English. Lighter and twice as fast as Multilingual, but misses quiet speech more often.")
-        case .parakeetV3: localized("Balance of speed and accuracy. Neural Engine, ~90 MB of memory.")
-        case .parakeetUltra: localized("Fine-tuned v3: more accurate in Russian and English, same speed.")
-        case .parakeetRedux: localized("Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.")
-        case .cohereNano: localized("Does not support Russian. English and 13 more languages, Neural Engine.")
+        case .gigaAMMultilingual: localized("21 languages, also mixed in one conversation. Runs on the CPU, ~100 MB of memory.")
+        case .gigaAMV4: localized("2 languages: English and Russian. Lighter and twice as fast as Multilingual, but misses quiet speech more often.")
+        case .parakeetV3: localized("25 languages. Balance of speed and accuracy. Neural Engine, ~90 MB of memory.")
+        case .parakeetUltra: localized("25 languages. Fine-tuned v3: more accurate, same speed.")
+        case .parakeetRedux: localized("25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.")
+        case .cohereNano: localized("14 languages. Neural Engine.")
         }
     }
 
@@ -118,7 +118,7 @@ public enum LanguageHint: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .auto: localized("Auto (Russian and English)")
+        case .auto: localized("Automatic")
         case .ru: localized("Russian only")
         case .en: localized("English only")
         }

@@ -4,10 +4,10 @@
 "Today" = "Today";
 "Workday" = "Workday";
 "Yesterday" = "Yesterday";
-"Balance of speed and accuracy. Neural Engine, ~90 MB of memory." = "Balance of speed and accuracy. Neural Engine, ~90 MB of memory.";
-"Fine-tuned v3: more accurate in Russian and English, same speed." = "Fine-tuned v3: more accurate in Russian and English, same speed.";
-"Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start." = "Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.";
-"Auto (Russian and English)" = "Auto (Russian and English)";
+"25 languages. Balance of speed and accuracy. Neural Engine, ~90 MB of memory." = "25 languages. Balance of speed and accuracy. Neural Engine, ~90 MB of memory.";
+"25 languages. Fine-tuned v3: more accurate, same speed." = "25 languages. Fine-tuned v3: more accurate, same speed.";
+"25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start." = "25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.";
+"Automatic" = "Automatic";
 "Russian only" = "Russian only";
 "English only" = "English only";
 "The speech model is not loaded yet" = "The speech model is not loaded yet";
@@ -16,9 +16,9 @@
 "The endpoint %@ has no models" = "The endpoint %@ has no models";
 "The assistant answered with an error: HTTP %lld" = "The assistant answered with an error: HTTP %lld";
 "The assistant answered with an error" = "The assistant answered with an error";
-"Best for Russian mixed with English, 21 languages. Runs on the CPU, ~100 MB of memory." = "Best for Russian mixed with English, 21 languages. Runs on the CPU, ~100 MB of memory.";
-"Russian and English. Lighter and twice as fast as Multilingual, but misses quiet speech more often." = "Russian and English. Lighter and twice as fast as Multilingual, but misses quiet speech more often.";
-"Does not support Russian. English and 13 more languages, Neural Engine." = "Does not support Russian. English and 13 more languages, Neural Engine.";
+"21 languages, also mixed in one conversation. Runs on the CPU, ~100 MB of memory." = "21 languages, also mixed in one conversation. Runs on the CPU, ~100 MB of memory.";
+"2 languages: English and Russian. Lighter and twice as fast as Multilingual, but misses quiet speech more often." = "2 languages: English and Russian. Lighter and twice as fast as Multilingual, but misses quiet speech more often.";
+"14 languages. Neural Engine." = "14 languages. Neural Engine.";
 "Could not download %@" = "Could not download %@";
 "%@ was damaged during the download, try again" = "%@ was damaged during the download, try again";
 "Unknown model format: %@" = "Unknown model format: %@";

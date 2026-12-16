@@ -2,16 +2,16 @@
 
 # Earshot
 
-A menu bar app for macOS. It listens to your microphone and to the other side of your calls, turns Russian and English
-speech into text on your Mac, and answers questions about it: "what mattered in the last 30 minutes", "summary of my
+A menu bar app for macOS. It listens to your microphone and to the other side of your calls, turns speech in 21
+languages into text on your Mac, and answers questions about it: "what mattered in the last 30 minutes", "summary of my
 workday", "which tasks came up".
 
 **[Download and install: earshot.vano.dev](https://earshot.vano.dev)** · [По-русски](README.ru.md)
 
 ![The transcript of a day](docs/overview/img/feed.png)
 
-- **Local.** Speech is recognized on the Mac by GigaAM Multilingual v2, which is strong in Russian mixed with English.
-  Settings offer other models: GigaAM v4, Parakeet, and Cohere Transcribe (no Russian). Sound never leaves the Mac, and
+- **Local.** Speech is recognized on the Mac by GigaAM Multilingual v2, which knows 21 languages.
+  Settings offer other models: GigaAM v4 (2 languages), Parakeet (25), and Cohere Transcribe (14). Sound never leaves the Mac, and
   by default it is not saved: only text goes to disk. The network is used to download models from Hugging Face, to
   check for updates, and to reach the assistant at the endpoint you choose. By default that is Ollama on the same Mac.
 - **Light.** The speech model runs only on stretches with speech (Silero VAD). Earshot takes about 120 MB of memory, and
