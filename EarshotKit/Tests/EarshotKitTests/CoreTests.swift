@@ -1,3 +1,4 @@
+import FluidAudio
 import Foundation
 import Testing
 
@@ -186,5 +187,35 @@ private func u(_ start: String, _ seconds: TimeInterval = 3, _ source: Source = 
         #expect(try left() == ["2026-11-15-system.json"])
         try SpeakerFiles.deleteAll(directory: dir)
         #expect(try left().isEmpty)
+    }
+}
+
+@Suite struct LanguageHintTests {
+    @Test func everyModelOffersItsOwnLanguages() {
+        let counts: [SpeechModel: Int] = [
+            .gigaAMMultilingual: 21, .gigaAMV4: 2, .parakeetV3: 25, .parakeetUltra: 25, .parakeetRedux: 25, .cohereNano: 14,
+        ]
+        for model in SpeechModel.allCases {
+            let hints = model.languageHints
+            #expect(hints.prefix(2).map(\.rawValue) == ["auto", "en"])
+            #expect(Set(hints).count == hints.count && hints.count == counts[model]! + 1, "\(model)")
+            #expect(hints.allSatisfy { $0.title != $0.rawValue }, "every language has a name")
+        }
+        // Parakeet takes a hint only for languages FluidAudio knows.
+        #expect(SpeechModel.parakeetV3.languages.allSatisfy { Language(rawValue: $0) != nil })
+    }
+
+    @Test func unknownLanguageBecomesAutomatic() {
+        let russian = LanguageHint(rawValue: "ru")
+        #expect(SpeechModel.gigaAMMultilingual.supported(russian) == russian)
+        #expect(SpeechModel.cohereNano.supported(russian) == .auto)
+        #expect(SpeechModel.gigaAMV4.supported(LanguageHint(rawValue: "fr")) == .auto)
+    }
+
+    @Test func detectsLanguages() {
+        #expect(LanguageHint.detect("Экспорт возьму на себя, сделаю до четверга.") == "ru")
+        #expect(LanguageHint.detect("Please send me the release notes by Friday.") == "en")
+        #expect(LanguageHint.detect("Je vous envoie les textes avant vendredi.") == "fr")
+        #expect(LanguageHint.detect("200") == nil)
     }
 }

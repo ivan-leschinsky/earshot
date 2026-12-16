@@ -246,8 +246,17 @@ private struct SpeechSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Recognition") {
-                Picker("Language", selection: $language) {
-                    ForEach(LanguageHint.allCases) { Text($0.title).tag($0.rawValue) }
+                // Each model has its own languages; one it doesn't know shows as automatic, which is how it is used.
+                let speechModel = SpeechModel(rawValue: selected) ?? .default
+                Picker("Language", selection: Binding {
+                    speechModel.supported(LanguageHint(rawValue: language))
+                } set: {
+                    language = $0.rawValue
+                }) {
+                    ForEach(speechModel.languageHints) { hint in
+                        Text(hint.title).tag(hint)
+                        if hint == .auto { Divider() }
+                    }
                 }
                 Slider(value: $threshold, in: 0.3...0.8, step: 0.05) {
                     Text("Speech threshold")

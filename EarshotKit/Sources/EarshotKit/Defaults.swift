@@ -11,7 +11,7 @@ public enum DefaultsKey {
     /// Core Audio device UID; empty = built-in microphone, "default" = system default input.
     public static let microphoneUID = "microphoneUID"
     public static let speechModel = "speechModel"
-    /// "auto", "ru" or "en".
+    /// "auto" or a language code such as "en".
     public static let language = "language"
     public static let vadThreshold = "vadThreshold"
     public static let silenceSeconds = "silenceSeconds"
@@ -115,7 +115,7 @@ extension UserDefaults {
             segmenter: .init(
                 threshold: Float(double(forKey: DefaultsKey.vadThreshold)),
                 silence: double(forKey: DefaultsKey.silenceSeconds)),
-            language: LanguageHint(rawValue: string(forKey: DefaultsKey.language) ?? "") ?? .auto,
+            language: string(forKey: DefaultsKey.language).map(LanguageHint.init) ?? .auto,
             minMicrophoneLevel: bool(forKey: DefaultsKey.micGate) ? Float(double(forKey: DefaultsKey.minMicLevel)) : nil)
     }
 }

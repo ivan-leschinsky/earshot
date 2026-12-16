@@ -1,5 +1,6 @@
 import FluidAudio
 import Foundation
+import NaturalLanguage
 
 /// Speech recognition models offered in settings (ADR-0001, ADR-0002, ADR-0020).
 public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
@@ -34,6 +35,31 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
         case .parakeetRedux: localized("25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.")
         case .cohereNano: localized("14 languages. Neural Engine.")
         }
+    }
+
+    /// Codes of the languages the model recognizes.
+    var languages: [String] {
+        switch self {
+        case .gigaAMMultilingual:
+            ["az", "ba", "be", "de", "en", "es", "fr", "hy", "it", "ka", "kk", "ky", "nl", "pl", "pt", "ro", "ru", "tg", "tk", "tt", "uz"]
+        case .gigaAMV4: ["en", "ru"]
+        case .parakeetV3, .parakeetUltra, .parakeetRedux:
+            ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro",
+             "ru", "sk", "sl", "sv", "uk"]
+        case .cohereNano: CohereAsrConfig.Language.allCases.map(\.rawValue)
+        }
+    }
+
+    /// What settings offer for this model: automatic, English, then the rest by name.
+    public var languageHints: [LanguageHint] {
+        let rest = languages.filter { $0 != "en" }.map(LanguageHint.init)
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return [.auto, LanguageHint(rawValue: "en")] + rest
+    }
+
+    /// `hint`, or automatic when this model doesn't know the language: the choice was made for another model.
+    public func supported(_ hint: LanguageHint) -> LanguageHint {
+        languages.contains(hint.rawValue) ? hint : .auto
     }
 
     /// Download size, megabytes (measured).
@@ -110,40 +136,24 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-/// Recognition language hint from settings.
-public enum LanguageHint: String, CaseIterable, Sendable, Identifiable {
-    case auto, ru, en
+/// Recognition language from settings: a language code, or "auto" when the model decides for every phrase.
+public struct LanguageHint: RawRepresentable, Hashable, Sendable, Identifiable {
+    public static let auto = LanguageHint(rawValue: "auto")
 
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
     public var id: String { rawValue }
 
+    /// "French", "Французский": the name in the interface language.
     public var title: String {
-        switch self {
-        case .auto: localized("Automatic")
-        case .ru: localized("Russian only")
-        case .en: localized("English only")
-        }
+        if self == .auto { return localized("Automatic") }
+        let locale = Locale(identifier: AppLanguage.current.rawValue)
+        guard let name = locale.localizedString(forLanguageCode: rawValue) else { return rawValue }
+        return name.prefix(1).uppercased(with: locale) + name.dropFirst()
     }
 
-    var fluid: Language? {
-        switch self {
-        case .auto: nil
-        case .ru: .russian
-        case .en: .english
-        }
-    }
-
-    /// Guesses ru/en from the script of the letters; enough for a two-language app.
+    /// The most likely language of the text, nil when it has none.
     public static func detect(_ text: String) -> String? {
-        var cyrillic = 0
-        var latin = 0
-        for scalar in text.unicodeScalars where CharacterSet.letters.contains(scalar) {
-            switch scalar.value {
-            case 0x0400...0x04FF: cyrillic += 1
-            case 0x0041...0x024F: latin += 1
-            default: break
-            }
-        }
-        if cyrillic == 0 && latin == 0 { return nil }
-        return cyrillic >= latin ? "ru" : "en"
+        NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
     }
 }

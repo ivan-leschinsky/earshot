@@ -223,7 +223,7 @@ actor GigaAM {
         self.stages = stages
     }
 
-    /// - Parameter language: "ru", "en"; nil lets the model decide.
+    /// - Parameter language: a code such as "ru"; nil lets the model decide.
     func transcribe(_ samples: [Float], language: String?) throws -> String {
         // Phrases are capped at 30 s and fit the window (30.7 s); anything longer is cut.
         let limit = GigaAMMel.samples(forFrames: window)

@@ -8,8 +8,6 @@
 "25 languages. Fine-tuned v3: more accurate, same speed." = "25 languages. Fine-tuned v3: more accurate, same speed.";
 "25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start." = "25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.";
 "Automatic" = "Automatic";
-"Russian only" = "Russian only";
-"English only" = "English only";
 "The speech model is not loaded yet" = "The speech model is not loaded yet";
 "No microphone available" = "No microphone available";
 "Set the assistant's endpoint in settings, for example %@" = "Set the assistant's endpoint in settings, for example %@";

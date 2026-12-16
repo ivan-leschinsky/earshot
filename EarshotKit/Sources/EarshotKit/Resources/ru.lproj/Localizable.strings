@@ -7,9 +7,7 @@
 "25 languages. Balance of speed and accuracy. Neural Engine, ~90 MB of memory." = "Баланс скорости и точности. Neural Engine, ~90 МБ памяти.";
 "25 languages. Fine-tuned v3: more accurate, same speed." = "Дообученная v3: точнее на русском и английском, та же скорость.";
 "25 languages. Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start." = "Меньше на диске, но идёт мимо Neural Engine: ~2.6 ГБ памяти и долгий старт.";
-"Automatic" = "Авто (русский и английский)";
-"Russian only" = "Только русский";
-"English only" = "Только английский";
+"Automatic" = "Авто";
 "The speech model is not loaded yet" = "Модель распознавания ещё не загружена";
 "No microphone available" = "Нет доступного микрофона";
 "Set the assistant's endpoint in settings, for example %@" = "Укажите эндпоинт ассистента в настройках, например %@";

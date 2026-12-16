@@ -43,5 +43,8 @@ window the cache stays at 1.4 GB for Multilingual v2 and 0.45 GB for v4.
 - *Whisper large-v3-turbo.* Found 77% of the agreed words and invented subtitle credits on noise.
 - *Qwen3-ASR.* Not measured here; in GigaAM's evaluation it is behind Parakeet Ultra in Russian.
 
+**Language setting.** Settings list the languages of the chosen model, with "Automatic" first and by default. A language
+chosen for one model and unknown to another is used as automatic, and comes back with the first model.
+
 **Known limits.** The Core ML cache is kept by macOS in `~/Library/Caches/`, is not part of the size shown in settings,
 and stays after the model is deleted until the system clears it.

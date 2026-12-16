@@ -65,20 +65,21 @@ public actor Transcriber {
 
     /// Text of the phrase, trimmed; empty when nothing was recognized.
     public func transcribe(_ samples: [Float], language: LanguageHint = .auto) async throws -> String {
-        guard let engine else { throw TranscriberError.notLoaded }
+        guard let engine, let model else { throw TranscriberError.notLoaded }
+        let hint = model.supported(language)
+        let code = hint == .auto ? nil : hint.rawValue
         // The models want at least ~1 s; pad short phrases with silence.
         let padded = samples.count >= 16_000 ? samples : samples + [Float](repeating: 0, count: 16_000 - samples.count)
         let text: String
         switch engine {
         case .parakeet(let asr):
             var state = try TdtDecoderState(decoderLayers: await asr.decoderLayerCount)
-            text = try await asr.transcribe(padded, decoderState: &state, language: language.fluid).text
-        case .gigaAM(let model):
-            text = try await model.transcribe(padded, language: language == .auto ? nil : language.rawValue)
+            text = try await asr.transcribe(padded, decoderState: &state, language: code.flatMap(Language.init)).text
+        case .gigaAM(let gigaAM):
+            text = try await gigaAM.transcribe(padded, language: code)
         case .cohere(let pipeline, let models):
-            // No Russian in this model: anything but "English only" is left to its own language detection.
             text = try await pipeline.transcribeLong(
-                audio: padded, models: models, language: language == .en ? .english : nil
+                audio: padded, models: models, language: code.flatMap(CohereAsrConfig.Language.init)
             ).text
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
