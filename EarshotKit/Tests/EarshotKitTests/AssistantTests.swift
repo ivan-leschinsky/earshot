@@ -9,9 +9,9 @@ import Testing
         let completes = Mutex<[[ChatMessage]]>([])
         let streams = Mutex<[[ChatMessage]]>([])
 
-        func assistant(contextTokens: Int) -> Assistant {
+        func assistant(contextTokens: Int, language: AppLanguage = .ru) -> Assistant {
             Assistant(
-                contextTokens: contextTokens,
+                contextTokens: contextTokens, language: language,
                 complete: { messages in
                     let n = self.completes.withLock { $0.append(messages); return $0.count }
                     return "- NOTE-\(n)"
@@ -72,7 +72,7 @@ import Testing
         #expect(completes.count > 3)
         // Every raw line went to exactly one compress call, in order.
         let sent = completes.flatMap { $0.last!.content.split(separator: "\n").filter { $0.hasPrefix("[") } }.map(String.init)
-        #expect(sent == Assistant.transcriptText(utterances))
+        #expect(sent == Assistant.transcriptText(utterances, language: .ru))
         #expect(completes.allSatisfy { $0.last!.content.count <= 1000 + 200 })
 
         let statuses = events.compactMap { if case .status(let s) = $0 { s } else { nil } }
@@ -100,41 +100,41 @@ import Testing
 
     @Test func speakerLabelsAndGuessedNames() {
         let lines = Assistant.transcriptText([
-            Utterance(start: Self.date("2026-11-16T10:00:00Z"), end: Self.date("2026-11-16T10:00:02Z"), source: .system, text: "Маша, ты успеешь?", speaker: "Собеседник 1"),
+            Utterance(start: Self.date("2026-11-16T10:00:00Z"), end: Self.date("2026-11-16T10:00:02Z"), source: .system, text: "Маша, ты успеешь?", speaker: "Speaker 1"),
             Utterance(start: Self.date("2026-11-16T10:00:05Z"), end: Self.date("2026-11-16T10:00:07Z"), source: .system, text: "Да, Олег", speaker: "Маша"),
-        ], calendar: Self.utc)
+        ], language: .ru, calendar: Self.utc)
         #expect(lines == ["[10:00] Собеседник 1: Маша, ты успеешь?", "[10:00] Маша: Да, Олег"])
 
         // Who calls whom: the dialog from the live test, where the model alone swapped Samantha and Daniel.
         let dialog: [(String, Assistant.Mentions)] = [
-            ("Собеседник 1", .init(addressed: ["Daniel"])),
-            ("Собеседник 2", .init(addressed: ["Samantha"])),
-            ("Собеседник 3", .init(own: "Марина")),
-            ("Собеседник 1", .init(addressed: ["Marina", "Daniel"])),
-            ("Собеседник 2", .init(addressed: ["Samantha"])),
-            ("Собеседник 3", .init()),
+            ("Speaker 1", .init(addressed: ["Daniel"])),
+            ("Speaker 2", .init(addressed: ["Samantha"])),
+            ("Speaker 3", .init(own: "Марина")),
+            ("Speaker 1", .init(addressed: ["Marina", "Daniel"])),
+            ("Speaker 2", .init(addressed: ["Samantha"])),
+            ("Speaker 3", .init()),
         ]
         #expect(Assistant.inferNames(dialog, ownerNames: "Иван, Ivan")
-            == ["Собеседник 1": "Samantha", "Собеседник 2": "Daniel", "Собеседник 3": "Марина"])
+            == ["Speaker 1": "Samantha", "Speaker 2": "Daniel", "Speaker 3": "Марина"])
         // A model may list a self-introduction as an address too: the introduction wins.
         let svetlana: [(String, Assistant.Mentions)] = [
-            ("Я", .init(addressed: ["Олег"])),
-            ("Собеседник 1", .init(addressed: ["Иван"])),
-            ("Собеседник 2", .init(addressed: ["Света"], own: "Света")),
-            ("Я", .init(addressed: ["Света", "Олег"])),
-            ("Собеседник 1", .init()),
+            ("Me", .init(addressed: ["Олег"])),
+            ("Speaker 1", .init(addressed: ["Иван"])),
+            ("Speaker 2", .init(addressed: ["Света"], own: "Света")),
+            ("Me", .init(addressed: ["Света", "Олег"])),
+            ("Speaker 1", .init()),
         ]
-        #expect(Assistant.inferNames(svetlana, ownerNames: "Иван, Ivan") == ["Собеседник 1": "Олег", "Собеседник 2": "Света"])
+        #expect(Assistant.inferNames(svetlana, ownerNames: "Иван, Ivan") == ["Speaker 1": "Олег", "Speaker 2": "Света"])
         // The owner's name is never given to someone else; a lone mention with no reply names nobody.
-        #expect(Assistant.inferNames([("Собеседник 1", .init(addressed: ["Иван"])), ("Я", .init())], ownerNames: "Иван") == [:])
+        #expect(Assistant.inferNames([("Speaker 1", .init(addressed: ["Иван"])), ("Me", .init())], ownerNames: "Иван") == [:])
         #expect(Assistant.parseMentions(#"[{"n": 2, "addressed": ["Olga"], "self": null}, {"n": 3, "self": "Пётр"}]"#, count: 3)
             == [1: .init(addressed: ["Olga"]), 2: .init(own: "Пётр")])
 
-        var names = SpeakerNames(entries: ["Собеседник 1": .init(name: "Олег Петрович", manual: true)])
-        names.merge(guessed: ["Собеседник 1": "Олег", "Собеседник 2": "Маша"])
-        #expect(names.display("Собеседник 1") == "Олег Петрович", "manual names win")
-        #expect(names.display("Собеседник 2") == "Маша")
-        #expect(names.display("Собеседник 3") == "Собеседник 3")
+        var names = SpeakerNames(entries: ["Speaker 1": .init(name: "Олег Петрович", manual: true)])
+        names.merge(guessed: ["Speaker 1": "Олег", "Speaker 2": "Маша"])
+        #expect(names.display("Speaker 1") == "Олег Петрович", "manual names win")
+        #expect(names.display("Speaker 2") == "Маша")
+        #expect(names.display("Speaker 3") == SpeakerLabel.title("Speaker 3"), "no name: the label")
     }
 
     @Test func transcriptLines() {
@@ -143,7 +143,7 @@ import Testing
             Utterance(start: Self.date("2026-11-16T14:30:00Z"), end: Self.date("2026-11-16T14:30:03Z"), source: .system, text: "Нормально"),
             Utterance(start: Self.date("2026-11-16T14:31:00Z"), end: Self.date("2026-11-16T14:31:01Z"), source: .system, text: "  "),
         ]
-        #expect(Assistant.transcriptText(oneDay, calendar: Self.utc) == [
+        #expect(Assistant.transcriptText(oneDay, language: .ru, calendar: Self.utc) == [
             "[09:05] Я: Привет, как дела?",
             "[14:30] Собеседник: Нормально",
         ])
@@ -152,7 +152,7 @@ import Testing
             Utterance(start: Self.date("2026-11-16T00:10:00Z"), end: Self.date("2026-11-16T00:10:02Z"), source: .system, text: "Уже ночь"),
             Utterance(start: Self.date("2026-11-15T23:50:00Z"), end: Self.date("2026-11-15T23:50:02Z"), source: .microphone, text: "Поздно"),
         ]
-        #expect(Assistant.transcriptText(twoDays, calendar: Self.utc) == [
+        #expect(Assistant.transcriptText(twoDays, language: .ru, calendar: Self.utc) == [
             "[15.11 23:50] Я: Поздно",
             "[16.11 00:10] Собеседник: Уже ночь",
         ])
@@ -162,7 +162,19 @@ import Testing
         #expect(Assistant(contextTokens: 8192, complete: { _ in "" }, stream: { _ in AsyncThrowingStream { $0.finish() } }).charBudget == 15360)
         let chunks = Assistant.chunks(["aaaa", "bbbb", "cccc", String(repeating: "x", count: 50)], budget: 10)
         #expect(chunks == [["aaaa", "bbbb"], ["cccc"], ["xxxxxxxx…"]])
-        #expect(Assistant.dropOldest(["old", "new"], budget: 56) == ["(начало окна не поместилось в контекст и опущено)", "new"])
+        #expect(Assistant.dropOldest(["old", "new"], budget: 18, marker: "(left out)") == ["(left out)", "new"])
+    }
+
+    @Test func englishPromptsHaveNoRussian() async throws {
+        let llm = FakeLLM()
+        let utterances = Self.utterances(200, text: "talked about the release")
+        let events = try await collect(llm.assistant(contextTokens: 1000, language: .en)
+            .answer(question: "Summary", utterances: utterances, windowTitle: "Today"))
+        let sent = (llm.completes.withLock { $0 } + llm.streams.withLock { $0 }).flatMap { $0.map(\.content) }
+        #expect(sent.count > 4)
+        #expect(sent.allSatisfy { LanguageHint.detect($0) == "en" && !$0.contains(/[А-Яа-яЁё]/) })
+        #expect(sent.contains { $0.contains("] Me: talked") } && sent.contains { $0.contains("] Speaker: talked") })
+        #expect(events.first == .status("Condensing part 1 of \(llm.completes.withLock { $0.count })…"))
     }
 
     @Test func cancellingStopsWork() async throws {

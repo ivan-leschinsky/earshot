@@ -1,6 +1,6 @@
 import Foundation
 
-/// A continuous stretch of speech from one source, still audio. See CONTEXT.md: "Фраза".
+/// A continuous stretch of speech from one source, still audio. See CONTEXT.md: "Phrase".
 public struct Phrase: Sendable {
     public static let sampleRate = 16_000.0
 

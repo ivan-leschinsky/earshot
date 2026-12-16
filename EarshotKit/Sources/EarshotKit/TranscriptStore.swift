@@ -109,7 +109,11 @@ public actor TranscriptStore {
     private func read(_ url: URL) -> [Utterance] {
         guard let data = try? Data(contentsOf: url) else { return [] }
         return data.split(separator: 0x0A).compactMap { line in
-            do { return try decoder.decode(Utterance.self, from: line) } catch {
+            do {
+                var utterance = try decoder.decode(Utterance.self, from: line)
+                utterance.speaker = utterance.speaker.map(SpeakerLabel.canonical)
+                return utterance
+            } catch {
                 // A torn last line after a crash must not hide the whole day.
                 log.error("Skipping bad line in \(url.lastPathComponent, privacy: .public): \(error)")
                 return nil

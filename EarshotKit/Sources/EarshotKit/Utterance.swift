@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the sound came from. See CONTEXT.md: "Источник".
+/// Where the sound came from. See CONTEXT.md: "Source".
 public enum Source: String, Codable, Sendable, CaseIterable {
     /// The owner's microphone: their own voice and the room.
     case microphone = "mic"
@@ -8,7 +8,7 @@ public enum Source: String, Codable, Sendable, CaseIterable {
     case system
 }
 
-/// Recognized text of one phrase. See CONTEXT.md: "Реплика".
+/// Recognized text of one phrase. See CONTEXT.md: "Utterance".
 public struct Utterance: Codable, Sendable, Identifiable, Hashable {
     public var id: UUID
     public var start: Date
@@ -17,7 +17,7 @@ public struct Utterance: Codable, Sendable, Identifiable, Hashable {
     /// BCP-47 language code guessed from the text ("ru", "en"), nil when unsure.
     public var lang: String?
     public var text: String
-    /// Speaker label from `SpeakerIdentifier` ("Собеседник 2", "Я"), nil when unknown.
+    /// Speaker label (`SpeakerLabel`: "Speaker 2", "Me"), nil when unknown.
     public var speaker: String?
 
     public init(

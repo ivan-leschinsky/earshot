@@ -34,7 +34,7 @@ struct EarshotApp: App {
 
         #if DEBUG
         // The menu panel as a plain window, for screenshots (EARSHOT_OPEN=menu).
-        Window("Earshot: меню", id: "menu-preview") {
+        Window("Earshot: menu", id: "menu-preview") {
             MenuView().environment(model).fixedSize()
         }
         .windowResizability(.contentSize)
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// Clicking the workday summary opens it in "Спросить".
+    /// Clicking the workday summary opens it in "Ask".
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         await MainActor.run {
             NotificationCenter.default.post(name: .showMainWindow, object: nil, userInfo: ["page": "ask"])

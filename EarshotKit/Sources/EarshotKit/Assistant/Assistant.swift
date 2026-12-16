@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AssistantEvent: Sendable, Equatable {
-    /// Progress text for the UI ("Сжимаю часть 2 из 5…").
+    /// Progress text for the UI ("Condensing part 2 of 5…").
     case status(String)
     /// A piece of the answer.
     case delta(String)
@@ -22,14 +22,20 @@ public struct Assistant: Sendable {
     static let maxRounds = 4
 
     let contextTokens: Int
-    /// How the owner is called, in any languages ("Иван, Ваня, Ivan"); empty if unknown.
+    /// How the owner is called, in any languages ("Ivan, Vanya, Иван"); empty if unknown.
     let ownerNames: String
+    let language: AppLanguage
     let complete: Complete
     let stream: Stream
+    var text: AssistantText { .of(language) }
 
-    public init(contextTokens: Int, ownerNames: String = "", complete: @escaping Complete, stream: @escaping Stream) {
+    public init(
+        contextTokens: Int, ownerNames: String = "", language: AppLanguage = .current, complete: @escaping Complete,
+        stream: @escaping Stream
+    ) {
         self.contextTokens = contextTokens
         self.ownerNames = ownerNames
+        self.language = language
         self.complete = complete
         self.stream = stream
     }
@@ -65,9 +71,9 @@ public struct Assistant: Sendable {
 
     private func run(question: String, utterances: [Utterance], windowTitle: String, now: Date,
                      emit: (AssistantEvent) -> Void) async throws {
-        var lines = Self.transcriptText(utterances)
+        var lines = Self.transcriptText(utterances, language: language)
         guard !lines.isEmpty else {
-            emit(.delta("В этом окне ничего не записано."))
+            emit(.delta(text.empty))
             return
         }
 
@@ -75,7 +81,7 @@ public struct Assistant: Sendable {
         var round = 0
         while Self.size(lines) > budget {
             guard round < Self.maxRounds else {
-                lines = Self.dropOldest(lines, budget: budget)
+                lines = Self.dropOldest(lines, budget: budget, marker: text.omitted)
                 break
             }
             round += 1
@@ -83,26 +89,27 @@ public struct Assistant: Sendable {
             var notes: [String] = []
             for (index, part) in parts.enumerated() {
                 try Task.checkCancellation()
-                let what = round == 1 ? "часть" : "заметки, часть"
-                emit(.status("Сжимаю \(what) \(index + 1) из \(parts.count)…"))
-                notes.append(try await complete(Self.compressMessages(part, question: question, windowTitle: windowTitle)))
+                emit(.status(text.compressing(round, index + 1, parts.count)))
+                notes.append(try await complete(compressMessages(part, question: question, windowTitle: windowTitle)))
             }
             lines = notes.flatMap { $0.split(separator: "\n").map(String.init) }
                 .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         }
 
         try Task.checkCancellation()
-        emit(.status(round == 0 ? "Отвечаю…" : "Отвечаю по заметкам…"))
-        let messages = Self.answerMessages(
-            lines, notes: round > 0, question: question, windowTitle: windowTitle, now: now, ownerNames: ownerNames)
+        emit(.status(round == 0 ? text.answering : text.answeringFromNotes))
+        let messages = answerMessages(lines, notes: round > 0, question: question, windowTitle: windowTitle, now: now)
         for try await delta in stream(messages) {
             try Task.checkCancellation()
             emit(.delta(delta))
         }
     }
 
-    /// One line per utterance: "[14:05] Я: …"; "[15.11 14:05] …" when the utterances span several days.
-    public static func transcriptText(_ utterances: [Utterance], calendar: Calendar = .current) -> [String] {
+    /// One line per utterance: "[14:05] Me: …"; "[15.11 14:05] …" when the utterances span several days.
+    public static func transcriptText(
+        _ utterances: [Utterance], language: AppLanguage = .current, calendar: Calendar = .current
+    ) -> [String] {
+        let labels = AssistantText.of(language)
         let sorted = utterances.sorted { $0.start < $1.start }
         guard let first = sorted.first, let last = sorted.last else { return [] }
         let multiDay = !calendar.isDate(first.start, inSameDayAs: last.start)
@@ -113,7 +120,8 @@ public struct Assistant: Sendable {
             let c = calendar.dateComponents([.day, .month, .hour, .minute], from: utterance.start)
             let time = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
             let stamp = multiDay ? String(format: "%02d.%02d ", c.day ?? 0, c.month ?? 0) + time : time
-            let speaker = utterance.speaker ?? (utterance.source == .microphone ? "Я" : "Собеседник")
+            let speaker = utterance.speaker.map { SpeakerLabel.title($0, in: language) }
+                ?? (utterance.source == .microphone ? labels.me : labels.speaker)
             return "[\(stamp)] \(speaker): \(text)"
         }
     }
@@ -131,28 +139,14 @@ public struct Assistant: Sendable {
         }
     }
 
-    static let mentionsPrompt = """
-        Ты разбираешь расшифровку разговора. Строки пронумерованы: номер. [время] метка: текст.
-
-        Для каждой строки найди:
-        - addressed: имена людей, к которым говорящий обращается по имени («Маша, ты успеешь?», «Hi Daniel»), \
-        в том виде, как они написаны;
-        - self: имя, которым говорящий называет себя («это Марина», «я тоже подключусь, это Света из \
-        маркетинга», «меня зовут Олег», «I'm Anna», «Anna here»), иначе null.
-
-        Ничего не додумывай: только имена, которые есть в тексте. Ответь только JSON-массивом без пояснений, \
-        по объекту на строку, где есть хоть одно имя: [{"n": 1, "addressed": ["Daniel"], "self": null}]. Если имён \
-        нет, ответь [].
-        """
-
-    /// Names for the day's voices (settings: "Определять имена говорящих автоматически"). The model only extracts
+    /// Names for the day's voices (settings: "Guess speakers' names automatically"). The model only extracts
     /// who is called by which name; who is who is worked out here, which a small model gets wrong on its own.
     public func guessSpeakerNames(_ utterances: [Utterance]) async throws -> [String: String] {
         var spoken = utterances.filter { $0.speaker != nil && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-        while Self.size(Self.transcriptText(spoken)) > charBudget, !spoken.isEmpty { spoken.removeFirst() }
-        guard spoken.contains(where: { $0.speaker != SpeakerIdentifier.owner }) else { return [:] }
-        let lines = Self.transcriptText(spoken).enumerated().map { "\($0.offset + 1). \($0.element)" }
-        let reply = try await complete([.system(Self.mentionsPrompt), .user(lines.joined(separator: "\n"))])
+        while Self.size(Self.transcriptText(spoken, language: language)) > charBudget, !spoken.isEmpty { spoken.removeFirst() }
+        guard spoken.contains(where: { $0.speaker != SpeakerLabel.owner }) else { return [:] }
+        let lines = Self.transcriptText(spoken, language: language).enumerated().map { "\($0.offset + 1). \($0.element)" }
+        let reply = try await complete([.system(text.mentions), .user(lines.joined(separator: "\n"))])
         let mentions = Self.parseMentions(reply, count: spoken.count)
         return Self.inferNames(
             spoken.enumerated().map { ($0.element.speaker!, mentions[$0.offset] ?? Mentions()) }, ownerNames: ownerNames)
@@ -204,7 +198,7 @@ public struct Assistant: Sendable {
                 }
             }
         }
-        let voices = Set(lines.map(\.speaker)).subtracting([SpeakerIdentifier.owner])
+        let voices = Set(lines.map(\.speaker)).subtracting([SpeakerLabel.owner])
         let candidates = score.flatMap { label, names in names.map { (label: label, name: $0.key, score: $0.value) } }
             .filter { voices.contains($0.label) && !owner.contains($0.name) && addressedBy[$0.label]?.contains($0.name) != true }
             .sorted { ($0.score, $1.label, $1.name) > ($1.score, $0.label, $0.name) }
@@ -250,8 +244,7 @@ public struct Assistant: Sendable {
     }
 
     /// Last resort after maxRounds: keep the newest lines that fit.
-    static func dropOldest(_ lines: [String], budget: Int) -> [String] {
-        let marker = "(начало окна не поместилось в контекст и опущено)"
+    static func dropOldest(_ lines: [String], budget: Int, marker: String) -> [String] {
         var kept: [String] = []
         var size = marker.count + 1
         for line in lines.reversed() {
@@ -264,75 +257,35 @@ public struct Assistant: Sendable {
 
     // MARK: - Prompts
 
-    static let systemPrompt = """
-        Ты помогаешь владельцу разбираться в его собственных разговорах. Тебе дают расшифровку, которую \
-        автоматически сделало распознавание речи, и вопрос владельца о ней.
-
-        Как читать расшифровку:
-        - Каждая строка это реплика: [время] говорящий: текст.
-        - «Я» это сам владелец (его микрофон). «Собеседник» это звук с компьютера, обычно другая сторона звонка \
-        или видео. «Собеседник 1», «Собеседник 2» это разные голоса из звонка, «Рядом 1», «Рядом 2» это другие \
-        люди в комнате. Вместо меток могут стоять имена.
-        - Распознавание ошибается: встречаются неверно услышанные слова, обрывки и повторы одной и той же фразы. \
-        Восстанавливай смысл по контексту, но не додумывай.
-        - Если вместо расшифровки даны заметки, это сжатый пересказ той же расшифровки.
-
-        Как отвечать:
-        - На языке вопроса.
-        - Кратко и конкретно, списками, без вступлений и общих слов.
-        - Указывай время в скобках, например (14:05), когда это помогает найти место в разговоре.
-        - Опирайся только на расшифровку. Не придумывай факты, имена, числа и договорённости, которых в ней нет.
-        - Если в расшифровке нет ответа на вопрос, так и скажи.
-        """
-
-    static let compressPrompt = """
-        Ты сжимаешь часть расшифровки разговоров в заметки. По заметкам потом ответят на вопрос владельца обо всём \
-        окне, а саму расшифровку уже не покажут, поэтому всё нужное должно остаться в заметках.
-
-        Расшифровку сделало автоматическое распознавание речи: возможны ошибки и повторы. «Я» это владелец, \
-        «Собеседник» это звук с компьютера (обычно другая сторона звонка). Если на входе уже заметки, сожми их ещё.
-
-        Сохрани:
-        - факты и решения;
-        - задачи и поручения: кто делает, что и к какому сроку;
-        - имена, названия, числа, даты и время;
-        - всё, что относится к вопросу владельца.
-        Время указывай в скобках, например (14:05). Повторы и пустую болтовню выбрасывай.
-
-        Пиши кратко, пунктами, на языке расшифровки. Ничего не добавляй от себя. Только заметки, без вступления \
-        и выводов.
-        """
-
-    static func compressMessages(_ lines: [String], question: String, windowTitle: String) -> [ChatMessage] {
+    private func compressMessages(_ lines: [String], question: String, windowTitle: String) -> [ChatMessage] {
         [
-            .system(compressPrompt),
+            .system(text.compress),
             .user("""
-                Окно: \(windowTitle)
-                Вопрос владельца: \(question)
+                \(text.period): \(windowTitle)
+                \(text.ownerQuestion): \(question)
 
-                Расшифровка:
+                \(text.transcript):
                 \(lines.joined(separator: "\n"))
                 """),
         ]
     }
 
-    static func answerMessages(
-        _ lines: [String], notes: Bool, question: String, windowTitle: String, now: Date, ownerNames: String = ""
+    private func answerMessages(
+        _ lines: [String], notes: Bool, question: String, windowTitle: String, now: Date
     ) -> [ChatMessage] {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = Locale(identifier: text.dateLocale)
         formatter.dateFormat = "EEEE, d MMMM yyyy, HH:mm"
-        let owner = ownerNames.isEmpty ? "" : "\n\nВладельца («Я») зовут: \(ownerNames)."
         return [
-            .system(systemPrompt + owner),
+            .system(text.system + (ownerNames.isEmpty ? "" : text.ownerNames(ownerNames))),
             .user("""
-                Окно: \(windowTitle)
-                Сейчас: \(formatter.string(from: now))
+                \(text.period): \(windowTitle)
+                \(text.now): \(formatter.string(from: now))
 
-                \(notes ? "Заметки по расшифровке" : "Расшифровка"):
+                \(notes ? text.notes : text.transcript):
                 \(lines.joined(separator: "\n"))
 
-                Вопрос: \(question)
+                \(text.question): \(question)
                 """),
         ]
     }

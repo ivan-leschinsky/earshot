@@ -9,17 +9,18 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab("Основные", systemImage: "gearshape", value: "general") { GeneralSettings() }
-            Tab("Распознавание", systemImage: "waveform", value: "speech") { SpeechSettings() }
-            Tab("Говорящие", systemImage: "person.2", value: "speakers") { SpeakerSettings() }
-            Tab("Ассистент", systemImage: "sparkles", value: "assistant") { AssistantSettings() }
-            Tab("Данные", systemImage: "externaldrive", value: "data") { DataSettings() }
+            Tab("General", systemImage: "gearshape", value: "general") { GeneralSettings() }
+            Tab("Recognition", systemImage: "waveform", value: "speech") { SpeechSettings() }
+            Tab("Speakers", systemImage: "person.2", value: "speakers") { SpeakerSettings() }
+            Tab("Assistant", systemImage: "sparkles", value: "assistant") { AssistantSettings() }
+            Tab("Data", systemImage: "externaldrive", value: "data") { DataSettings() }
         }
         .frame(width: 580, height: 560)
     }
 }
 
 private struct GeneralSettings: View {
+    @Environment(AppModel.self) private var model
     @AppStorage(DefaultsKey.microphoneEnabled) private var microphoneOn = true
     @AppStorage(DefaultsKey.microphoneUID) private var microphoneUID = ""
     @AppStorage(DefaultsKey.systemEnabled) private var systemOn = true
@@ -28,6 +29,9 @@ private struct GeneralSettings: View {
     @AppStorage(DefaultsKey.workdayEndHour) private var workdayEnd = DefaultsValue.workdayEndHour
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
+    @State private var language = AppLanguage.chosen
+    /// What the running app was launched with.
+    private let launchLanguage = AppLanguage.atLaunch
     @State private var devices = AudioDevices.inputs().filter { !$0.isBuiltIn }
 
     var body: some View {
@@ -36,45 +40,58 @@ private struct GeneralSettings: View {
                 PermissionRow(source: .microphone)
                 PermissionRow(source: .system)
             } header: {
-                Text("Разрешения")
+                Text("Permissions")
             } footer: {
-                Text("Без них Earshot ничего не слышит. Звук не покидает Mac и не сохраняется.")
+                Text("Earshot hears nothing without them. Sound never leaves this Mac, and is saved only if you turn that on in Data.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Запускать при входе в систему", isOn: launchAtLogin)
+                Picker("App language", selection: $language) {
+                    Text("Same as the system").tag(AppLanguage?.none)
+                    Text(verbatim: "English").tag(AppLanguage?.some(.en))
+                    Text(verbatim: "Русский").tag(AppLanguage?.some(.ru))
+                }
+                .onChange(of: language) { _, new in AppLanguage.chosen = new }
+                if language != launchLanguage {
+                    HStack {
+                        Text("The language changes after a restart.").font(.caption).foregroundStyle(.secondary)
+                        Button("Restart Earshot") { relaunch() }.controlSize(.small)
+                    }
+                }
+                Toggle("Open at login", isOn: launchAtLogin)
                 if loginStatus == .requiresApproval {
                     HStack {
-                        Text("macOS ждёт подтверждения в «Объектах входа»").font(.caption)
-                        Button("Открыть") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
+                        Text("macOS is waiting for your approval in Login Items").font(.caption)
+                        Button("Open") { SMAppService.openSystemSettingsLoginItems() }.controlSize(.small)
                     }
                 }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
             }
-            Section("Что слушать") {
-                Toggle("Микрофон", isOn: $microphoneOn)
-                Picker("Устройство", selection: $microphoneUID) {
-                    Text("Встроенный микрофон").tag("")
-                    Text("Как в системе").tag("default")
+            if let updater = model.updater { UpdateSettings(updater: updater) }
+            Section("What to listen to") {
+                Toggle("Microphone", isOn: $microphoneOn)
+                Picker("Device", selection: $microphoneUID) {
+                    Text("Built-in microphone").tag("")
+                    Text("Same as the system").tag("default")
                     if !devices.isEmpty { Divider() }
                     ForEach(devices) { Text($0.name).tag($0.uid) }
                 }
                 .disabled(!microphoneOn)
                 Text(
-                    "Постоянная запись с микрофона AirPods переключает их в режим гарнитуры и портит звук, поэтому по умолчанию слушаем встроенный."
+                    "Listening through AirPods all the time switches them to headset mode and ruins their sound, so the built-in microphone is the default."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                Toggle("Системный звук (собеседники в звонках)", isOn: $systemOn)
-                Toggle("Только во время звонков", isOn: $systemOnlyDuringCalls)
+                Toggle("System audio (the other side of calls)", isOn: $systemOn)
+                Toggle("Only during calls", isOn: $systemOnlyDuringCalls)
                     .disabled(!systemOn)
-                Text("Системный звук распознаётся, только пока другое приложение держит микрофон (Zoom, Meet, Telegram, FaceTime). Видео и музыка в ленту не попадут. Вебинар, где вы только слушаете без микрофона, тоже не попадёт.")
+                Text("System audio is transcribed only while another app holds the microphone (Zoom, Meet, Telegram, FaceTime). Videos and music stay out of the transcript. So does a webinar where you only listen, with no microphone.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Рабочий день") {
-                Picker("Начало", selection: $workdayStart) {
+            Section("Workday") {
+                Picker("Start", selection: $workdayStart) {
                     ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
                 }
-                Picker("Конец", selection: $workdayEnd) {
+                Picker("End", selection: $workdayEnd) {
                     ForEach(1...24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
                 }
             }
@@ -97,6 +114,23 @@ private struct GeneralSettings: View {
     }
 }
 
+/// Only in builds from the releases page: they carry the update feed (ADR-0019).
+private struct UpdateSettings: View {
+    let updater: Updater
+    @State private var automatic = false
+
+    var body: some View {
+        Section("Updates") {
+            Toggle("Check for updates every day", isOn: $automatic)
+                .onChange(of: automatic) { _, on in updater.checksAutomatically = on }
+            LabeledContent("Version \(Updater.version)") {
+                Button("Check for Updates…") { updater.check() }.controlSize(.small)
+            }
+        }
+        .onAppear { automatic = updater.checksAutomatically }
+    }
+}
+
 /// Access to one source: state at a glance and the one button that fixes it.
 private struct PermissionRow: View {
     @Environment(AppModel.self) private var model
@@ -110,13 +144,13 @@ private struct PermissionRow: View {
                     .foregroundStyle(Self.color(state))
                 switch state {
                 case .granted: EmptyView()
-                case .notAsked: Button("Запросить") { model.requestPermission(source) }
-                case .denied, .unknown: Button("Открыть настройки") { PrivacySettings.open(source) }
+                case .notAsked: Button("Ask for access") { model.requestPermission(source) }
+                case .denied, .unknown: Button("Open settings") { PrivacySettings.open(source) }
                 }
             }
             .controlSize(.small)
         } label: {
-            Label(source == .microphone ? "Микрофон" : "Запись системного звука", systemImage: source.symbol)
+            Label(source == .microphone ? "Microphone" : "System audio recording", systemImage: source.symbol)
         }
         // Access can change in System Settings at any time; poll while this row is on screen.
         .task {
@@ -129,10 +163,10 @@ private struct PermissionRow: View {
 
     static func title(_ state: PermissionState) -> String {
         switch state {
-        case .granted: "Разрешено"
-        case .denied: "Запрещено"
-        case .notAsked: "Не запрошено"
-        case .unknown: "Не удалось проверить"
+        case .granted: String(localized: "Allowed")
+        case .denied: String(localized: "Denied")
+        case .notAsked: String(localized: "Not asked")
+        case .unknown: String(localized: "Could not check")
         }
     }
 
@@ -175,19 +209,19 @@ private struct SpeechSettings: View {
                 LabeledContent(Source.system.title) {
                     LevelMeter(source: .system, showsValue: true).frame(width: 260)
                 }
-                Toggle("Не распознавать тихую речь с микрофона", isOn: $micGate)
+                Toggle("Ignore quiet speech from the microphone", isOn: $micGate)
                 Slider(value: $minMicLevel, in: -70 ... -25, step: 1) {
-                    Text("Порог: \(Int(minMicLevel)) дБ")
+                    Text("Threshold: \(Int(minMicLevel)) dB")
                 } minimumValueLabel: {
-                    Text("тише").font(.caption)
+                    Text("quieter").font(.caption)
                 } maximumValueLabel: {
-                    Text("громче").font(.caption)
+                    Text("louder").font(.caption)
                 }
                 .disabled(!micGate)
             } header: {
-                Text("Громкость")
+                Text("Loudness")
             } footer: {
-                Text("Скажите что-нибудь обычным голосом: полоса должна уходить правее отметки. Фразы, которые тише порога, не распознаются: это далёкая или тихая речь, которую модель чаще всего слышит неверно и додумывает. Системный звук порог не режет.")
+                Text("Say something in your normal voice: the bar should go past the mark. Phrases quieter than the threshold are ignored: far or quiet speech is mostly misheard and made up by the model. The threshold does not apply to system audio.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
@@ -203,30 +237,30 @@ private struct SpeechSettings: View {
                     Text(EarshotPaths.models.path(percentEncoded: false).abbreviatingWithTildeInPath)
                         .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Button("Показать в Finder") { reveal(EarshotPaths.models) }.controlSize(.small)
+                    Button("Show in Finder") { reveal(EarshotPaths.models) }.controlSize(.small)
                 }
             } header: {
-                Text("Модель распознавания")
+                Text("Speech model")
             } footer: {
-                Text("Модели скачиваются с HuggingFace один раз и дальше работают без сети.")
+                Text("Models are downloaded from Hugging Face once, then work offline.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Распознавание") {
-                Picker("Язык", selection: $language) {
+            Section("Recognition") {
+                Picker("Language", selection: $language) {
                     ForEach(LanguageHint.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 Slider(value: $threshold, in: 0.3...0.8, step: 0.05) {
-                    Text("Порог речи")
+                    Text("Speech threshold")
                 } minimumValueLabel: {
-                    Text("чутко").font(.caption)
+                    Text("sensitive").font(.caption)
                 } maximumValueLabel: {
-                    Text("строго").font(.caption)
+                    Text("strict").font(.caption)
                 }
                 Slider(value: $silence, in: 0.4...2.0, step: 0.1) {
-                    Text("Пауза конца фразы: \(silence, format: .number.precision(.fractionLength(1))) с")
+                    Text("Pause that ends a phrase: \(silence, format: .number.precision(.fractionLength(1))) s")
                 }
-                Toggle("Скрывать эхо собеседника в микрофоне", isOn: $echoFilter)
-                Text("Если звонок идёт через динамики, микрофон слышит собеседника второй раз. Такие повторы скрываются в ленте и не уходят ассистенту.")
+                Toggle("Hide the echo of the other side in the microphone", isOn: $echoFilter)
+                Text("When a call plays through the speakers, the microphone hears the other side again. Such repeats are hidden from the transcript and are not sent to the assistant.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -250,20 +284,20 @@ private struct ModelRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(speech.title).fontWeight(.medium)
                 Text(speech.summary).font(.caption).foregroundStyle(.secondary)
-                Text(onDisk ? "Скачана, \(speech.sizeOnDisk().formatted(.byteCount(style: .file)))" : "Не скачана, ~\(speech.downloadMB) МБ")
+                Text(onDisk ? "Downloaded, \(speech.sizeOnDisk().formatted(.byteCount(style: .file)))" : "Not downloaded, ~\(speech.downloadMB) MB")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if let progress = model.downloads[speech] {
                 ProgressView(value: progress).frame(width: 80)
             } else if onDisk {
-                Button("Удалить", role: .destructive) { model.deleteFiles(of: speech) }
+                Button("Delete", role: .destructive) { model.deleteFiles(of: speech) }
                     .disabled(isActive)
-                    .help(isActive ? "Сначала выберите другую модель" : "Удалить файлы модели")
+                    .help(isActive ? "Choose another model first" : "Delete the model’s files")
             } else {
-                Button("Скачать") { model.download(speech) }
+                Button("Download") { model.download(speech) }
             }
-            Button("Выбрать") { selected = speech.rawValue }
+            Button("Use") { selected = speech.rawValue }
                 .disabled(isActive)
         }
         .controlSize(.small)
@@ -281,31 +315,31 @@ private struct SpeakerSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Различать говорящих", isOn: $enabled)
+                Toggle("Tell speakers apart", isOn: $enabled)
                 Slider(value: $threshold, in: 0.25...0.6, step: 0.05) {
-                    Text("Похожесть голосов")
+                    Text("Voice similarity")
                 } minimumValueLabel: {
-                    Text("строже").font(.caption)
+                    Text("stricter").font(.caption)
                 } maximumValueLabel: {
-                    Text("мягче").font(.caption)
+                    Text("looser").font(.caption)
                 }
                 .disabled(!enabled)
             } footer: {
-                Text("Голоса из звонка получают метки «Собеседник 1, 2…», голоса людей рядом «Рядом 1, 2…», если записан ваш голос. Если один человек дробится на несколько меток, сдвиньте к «мягче», если разные люди сливаются в одну, к «строже». Всё считается на этом Mac.")
+                Text("Voices in a call are labelled “Speaker 1, 2…”, and people near you “Nearby 1, 2…” once your own voice is recorded. If one person is split into several labels, move towards “looser”; if different people share one label, towards “stricter”. All of it is computed on this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Вы") {
-                TextField("Моё имя", text: $ownerNames, prompt: Text("Иван, Ваня, Ivan"))
-                LabeledContent("Образец голоса") {
+            Section("You") {
+                TextField("My name", text: $ownerNames, prompt: Text("Alex, Alexander"))
+                LabeledContent("Voice sample") {
                     HStack {
                         if let progress = model.voiceRecording {
                             ProgressView(value: progress).frame(width: 120)
-                            Text("Говорите…").foregroundStyle(.secondary)
+                            Text("Speak…").foregroundStyle(.secondary)
                         } else {
-                            Text(ownerVoice == nil ? "не записан" : "записан").foregroundStyle(.secondary)
-                            Button(ownerVoice == nil ? "Записать (8 с)" : "Перезаписать") { model.recordOwnerVoice() }
+                            Text(ownerVoice == nil ? "not recorded" : "recorded").foregroundStyle(.secondary)
+                            Button(ownerVoice == nil ? "Record (8 s)" : "Record again") { model.recordOwnerVoice() }
                             if ownerVoice != nil {
-                                Button("Удалить", role: .destructive) { model.forgetOwnerVoice() }
+                                Button("Delete", role: .destructive) { model.forgetOwnerVoice() }
                             }
                         }
                     }
@@ -313,23 +347,23 @@ private struct SpeakerSettings: View {
                 }
                 .disabled(!enabled)
                 if let error = model.voiceError { Text(error).font(.caption).foregroundStyle(.red) }
-                Text("Нажмите «Записать» и 8 секунд говорите обычным голосом, например расскажите, что делали сегодня. По образцу Earshot отличает вас от других людей рядом с микрофоном. Имя помогает ассистенту понять, кто «Я», и не путать вас с другими.")
+                Text("Press Record and speak in your normal voice for 8 seconds, for example about what you did today. The sample lets Earshot tell you from other people near the microphone. The name helps the assistant know who “Me” is and not mix you up with others.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Определять имена говорящих автоматически", isOn: $autoNames)
+                Toggle("Guess speakers’ names automatically", isOn: $autoNames)
                     .disabled(!enabled)
                 let labels = model.todayLabels
                 if labels.isEmpty {
-                    Text("Сегодня других голосов ещё не было.").font(.caption).foregroundStyle(.secondary)
+                    Text("No other voices today yet.").font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(labels, id: \.self) { label in
                     SpeakerNameRow(label: label)
                 }
             } header: {
-                Text("Имена сегодня")
+                Text("Names today")
             } footer: {
-                Text("Ассистент время от времени читает последние реплики и подписывает метки именами, если люди обращаются друг к другу по имени. Текст уходит на эндпоинт ассистента. Имя, которое вы ввели сами, он не меняет.")
+                Text("From time to time the assistant reads the latest lines and names the labels when people address each other by name. The text goes to the assistant’s endpoint. It never changes a name you typed.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -344,13 +378,13 @@ private struct SpeakerNameRow: View {
 
     var body: some View {
         let entry = model.speakerNames.entries[label]
-        LabeledContent(label) {
+        LabeledContent(SpeakerLabel.title(label)) {
             HStack {
-                TextField("Имя", text: $name, prompt: Text(entry?.name ?? "неизвестно"))
+                TextField("Name", text: $name, prompt: Text(entry?.name ?? String(localized: "unknown")))
                     .labelsHidden()
                     .onSubmit { model.rename(label, to: name) }
                 if let entry, !entry.manual {
-                    Text("угадано").font(.caption).foregroundStyle(.secondary)
+                    Text("guessed").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -375,46 +409,46 @@ private struct AssistantSettings: View {
     var body: some View {
         Form {
             Section {
-                TextField("Эндпоинт", text: $baseURL, prompt: Text(DefaultsValue.llmBaseURL))
+                TextField("Endpoint", text: $baseURL, prompt: Text(DefaultsValue.llmBaseURL))
                 if let host = remoteHost {
-                    Label("Эндпоинт не на этом Mac: текст окна, о котором вы спрашиваете, уйдёт на \(host).",
+                    Label("The endpoint is not on this Mac: the text of your conversations will be sent to \(host).",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(.orange)
                 }
                 HStack {
-                    Text("Готовые:").foregroundStyle(.secondary)
+                    Text("Presets:").foregroundStyle(.secondary)
                     Button("Ollama") { baseURL = "http://localhost:11434/v1" }
                     Button("LM Studio") { baseURL = "http://localhost:1234/v1" }
                 }
                 .controlSize(.small)
-                SecureField("API-ключ", text: $apiKey, prompt: Text("не нужен для Ollama и LM Studio"))
+                SecureField("API key", text: $apiKey, prompt: Text("not needed for Ollama and LM Studio"))
                     .onChange(of: apiKey) { _, key in Keychain.write(key, account: Keychain.llmAPIKeyAccount) }
                 HStack {
-                    TextField("Модель", text: $llmModel, prompt: Text("первая доступная"))
-                    Menu("Модели") {
+                    TextField("Model", text: $llmModel, prompt: Text("the first available"))
+                    Menu("Models") {
                         ForEach(models, id: \.self) { name in Button(name) { llmModel = name } }
                     }
                     .fixedSize()
                     .disabled(models.isEmpty)
-                    Button("Обновить список", systemImage: "arrow.clockwise") { Task { await refresh() } }
+                    Button("Refresh the list", systemImage: "arrow.clockwise") { Task { await refresh() } }
                         .labelStyle(.iconOnly)
                 }
                 if let listError { Text(listError).font(.caption).foregroundStyle(.red) }
-                Picker("Контекст модели", selection: $contextTokens) {
-                    Text("8K: быстро, ~4 ГБ").tag(8192)
-                    Text("16K: ~5 ГБ").tag(16384)
-                    Text("32K: ~7.5 ГБ, рекомендуется").tag(32768)
-                    Text("64K: ~12 ГБ, медленнее").tag(65536)
-                    Text("128K: ~20 ГБ, медленно").tag(131072)
+                Picker("Model context", selection: $contextTokens) {
+                    Text("8K: fast, ~4 GB").tag(8192)
+                    Text("16K: ~5 GB").tag(16384)
+                    Text("32K: ~7.5 GB, recommended").tag(32768)
+                    Text("64K: ~12 GB, slower").tag(65536)
+                    Text("128K: ~20 GB, slow").tag(131072)
                 }
-                Text("Сколько текста помещается в один запрос: 30 минут разговора это около 14K токенов. Если окно длиннее, ассистент сначала сжимает его частями в заметки. Память указана для qwen3:4b в Ollama: Earshot сам задаёт ей этот размер.")
+                Text("How much text fits in one request: 30 minutes of talk are about 14K tokens. If the period is longer, the assistant first condenses it into notes, part by part. Memory is given for qwen3:4b in Ollama: Earshot sets this size there by itself.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
-                Text("OpenAI-совместимый сервер")
+                Text("OpenAI-compatible server")
             }
             Section {
                 HStack {
-                    Button("Проверить") { Task { await test() } }.disabled(checking)
+                    Button("Test") { Task { await test() } }.disabled(checking)
                     if checking { ProgressView().controlSize(.small) }
                     if let check {
                         Label(check.text, systemImage: check.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
@@ -422,21 +456,21 @@ private struct AssistantSettings: View {
                             .lineLimit(2)
                     }
                 }
-                Text("Реплики уходят только на этот эндпоинт и только когда вы задаёте вопрос. С Ollama или LM Studio на этом Mac всё остаётся локально.")
+                Text("Text goes only to this endpoint: when you ask a question, for the workday summary, and while speakers’ names are guessed. With Ollama or LM Studio on this Mac everything stays local.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Саммари рабочего дня в \(String(format: "%02d:00", workdayEnd % 24))", isOn: $workdaySummary)
+                Toggle("Workday summary at \(String(format: "%02d:00", workdayEnd % 24))", isOn: $workdaySummary)
                 if workdaySummary, notifications == .denied {
                     HStack {
-                        Text("Уведомления Earshot выключены в системе.").font(.caption).foregroundStyle(.red)
-                        Button("Открыть настройки") {
+                        Text("Notifications for Earshot are off in System Settings.").font(.caption).foregroundStyle(.red)
+                        Button("Open settings") {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=one.vano.Earshot")!)
                         }
                         .controlSize(.small)
                     }
                 }
-                Text("В конце рабочего дня (время в «Основных») ассистент делает саммари и присылает уведомление; клик открывает ответ. Если Mac спал, саммари придёт после пробуждения в тот же день.")
+                Text("At the end of the workday (set in General) the assistant writes a summary and sends a notification; a click opens the answer. If the Mac was asleep, the summary comes after it wakes up that day.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -459,7 +493,7 @@ private struct AssistantSettings: View {
             listError = nil
         } catch {
             models = []
-            listError = "Список моделей: \(error.localizedDescription)"
+            listError = String(localized: "Model list: \(error.localizedDescription)")
         }
     }
 
@@ -468,7 +502,7 @@ private struct AssistantSettings: View {
         defer { checking = false }
         do {
             let endpoint = try await model.endpoint()
-            let reply = try await LLMClient(endpoint: endpoint).complete([.user("Ответь одним словом: работает?")])
+            let reply = try await LLMClient(endpoint: endpoint).complete([.user(String(localized: "Answer in one word: does it work?"))])
             check = (true, "\(endpoint.model): \(reply.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))")
         } catch {
             check = (false, error.localizedDescription)
@@ -488,62 +522,62 @@ private struct DataSettings: View {
 
     var body: some View {
         Form {
-            Section("Реплики") {
-                LabeledContent("Папка") {
+            Section("Transcript") {
+                LabeledContent("Folder") {
                     Text(EarshotPaths.transcripts.path(percentEncoded: false).abbreviatingWithTildeInPath)
                         .font(.caption.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                 }
-                LabeledContent("Занимают", value: size.formatted(.byteCount(style: .file)))
-                Picker("Хранить", selection: $retention) {
-                    Text("7 дней").tag(7)
-                    Text("14 дней").tag(14)
-                    Text("30 дней").tag(30)
-                    Text("90 дней").tag(90)
-                    Text("Год").tag(365)
-                    Text("Всегда").tag(0)
+                LabeledContent("Size", value: size.formatted(.byteCount(style: .file)))
+                Picker("Keep for", selection: $retention) {
+                    Text("7 days").tag(7)
+                    Text("14 days").tag(14)
+                    Text("30 days").tag(30)
+                    Text("90 days").tag(90)
+                    Text("A year").tag(365)
+                    Text("Forever").tag(0)
                 }
                 HStack {
-                    Button("Показать в Finder") { reveal(EarshotPaths.transcripts) }
+                    Button("Show in Finder") { reveal(EarshotPaths.transcripts) }
                     Spacer()
-                    Button("Удалить все реплики…", role: .destructive) { confirm = true }
+                    Button("Delete all lines…", role: .destructive) { confirm = true }
                 }
             }
             Section {
-                Toggle("Сохранять звук фраз", isOn: $keepAudio)
-                Picker("Хранить звук", selection: $audioRetention) {
-                    Text("1 день").tag(1)
-                    Text("7 дней").tag(7)
-                    Text("30 дней").tag(30)
-                    Text("Пока хранится текст").tag(0)
+                Toggle("Keep the audio of phrases", isOn: $keepAudio)
+                Picker("Keep audio for", selection: $audioRetention) {
+                    Text("1 day").tag(1)
+                    Text("7 days").tag(7)
+                    Text("30 days").tag(30)
+                    Text("As long as the text").tag(0)
                 }
                 .disabled(!keepAudio)
-                LabeledContent("Занимает", value: audioSize.formatted(.byteCount(style: .file)))
+                LabeledContent("Size", value: audioSize.formatted(.byteCount(style: .file)))
                 HStack {
-                    Button("Показать в Finder") { reveal(EarshotPaths.audio) }
+                    Button("Show in Finder") { reveal(EarshotPaths.audio) }
                     Spacer()
-                    Button("Удалить весь звук…", role: .destructive) { confirmAudio = true }
+                    Button("Delete all audio…", role: .destructive) { confirmAudio = true }
                         .disabled(audioSize == 0)
                 }
             } header: {
-                Text("Звук")
+                Text("Audio")
             } footer: {
                 Text(keepAudio
-                    ? "Сохраняется только звук фраз с речью, которые попали в ленту: AAC 48 кГц, около 8 КБ на секунду речи. Послушать можно кнопкой ▶ в ленте. Звук удаляется вместе со своей репликой и не хранится дольше текста."
-                    : "Звук не сохраняется: на диск попадает только распознанный текст, по одному файлу JSONL на день.")
+                    ? "Only the audio of phrases that made it into the transcript is kept: AAC 48 kHz, about 8 KB per second of speech. Play it with ▶ in the transcript. Audio is deleted with its line and never kept longer than the text."
+                    : "Audio is not saved: only the recognized text goes to disk, one JSONL file per day.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog("Удалить весь сохранённый звук?", isPresented: $confirmAudio) {
-            Button("Удалить", role: .destructive) {
+        .confirmationDialog("Delete all saved audio?", isPresented: $confirmAudio) {
+            Button("Delete", role: .destructive) {
                 model.clips.deleteAll()
                 audioSize = model.clips.sizeOnDisk()
             }
         } message: {
-            Text("Текст реплик останется. Это нельзя отменить.")
+            Text("The text stays. This can’t be undone.")
         }
-        .confirmationDialog("Удалить все реплики?", isPresented: $confirm) {
-            Button("Удалить", role: .destructive) {
+        .confirmationDialog("Delete all lines?", isPresented: $confirm) {
+            Button("Delete", role: .destructive) {
                 Task {
                     await model.deleteAll()
                     size = await model.store.sizeOnDisk()
@@ -551,12 +585,22 @@ private struct DataSettings: View {
                 }
             }
         } message: {
-            Text("Вместе с текстом удалится и сохранённый звук. Это нельзя отменить.")
+            Text("Saved audio, voices and names are deleted with the text. This can’t be undone.")
         }
         .task {
             size = await model.store.sizeOnDisk()
             audioSize = model.clips.sizeOnDisk()
         }
+    }
+}
+
+/// Starts a new copy of the app, then quits this one.
+@MainActor private func relaunch() {
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.createsNewApplicationInstance = true
+    NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { app, _ in
+        guard app != nil else { return }
+        Task { @MainActor in NSApp.terminate(nil) }
     }
 }
 

@@ -1,0 +1,38 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSAudioCaptureUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earshot listens to system audio (the other side of calls) and turns speech into text on this Mac. Sound never leaves the Mac, and is saved only if you turn that on."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earshot слушает системный звук (собеседников в звонках) и превращает речь в текст на этом Mac. Звук не покидает Mac и сохраняется, только если вы это включите."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earshot listens to the microphone and turns speech into text on this Mac. Sound never leaves the Mac, and is saved only if you turn that on."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earshot слушает микрофон и превращает речь в текст на этом Mac. Звук не покидает Mac и сохраняется, только если вы это включите."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

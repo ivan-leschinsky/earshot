@@ -19,7 +19,7 @@ final class AudioRouter: Sendable {
         var voiceSample: [Float]?
         /// Last level per source and when it was measured; it decays between buffers so meters don't flicker.
         var levels: [Source: (value: Float, time: TimeInterval)] = [:]
-        /// 48 kHz audio phrases are cut from once recognized; only while "Сохранять звук фраз" is on.
+        /// 48 kHz audio phrases are cut from once recognized; only while "Keep the audio of phrases" is on.
         var recent: [Source: RecentAudio] = [:]
     }
 
@@ -123,7 +123,7 @@ final class AppModel {
     struct Work: Identifiable {
         let id = UUID()
         let title: String
-        /// The answer it fills, whose status tells the step ("Сжимаю часть 2 из 5…").
+        /// The answer it fills, whose status tells the step ("Condensing part 2 of 5…").
         var answerID: UUID?
         let started = Date()
     }
@@ -135,11 +135,11 @@ final class AppModel {
     }
 
     static let templates = [
-        Template(title: "Саммари", question: "Сделай краткое саммари: о чём говорили и к чему пришли."),
-        Template(title: "Что важного", question: "Что было важного? Только то, что стоит запомнить или сделать."),
+        Template(title: String(localized: "Summary"), question: String(localized: "Give a short summary: what was discussed and what was decided.")),
+        Template(title: String(localized: "What matters"), question: String(localized: "What was important? Only what is worth remembering or doing.")),
         Template(
-            title: "Задачи",
-            question: "Какие задачи, поручения и договорённости прозвучали? Кто, что и к какому сроку."),
+            title: String(localized: "Tasks"),
+            question: String(localized: "What tasks, requests and agreements came up? Who does what, and by when.")),
     ]
 
     private(set) var engine = Engine.starting
@@ -174,6 +174,8 @@ final class AppModel {
     let store = TranscriptStore()
     let clips = AudioClipStore()
     let router = AudioRouter()
+    /// nil in local builds.
+    let updater = Updater()
     private let transcriber = Transcriber()
     private let defaults = UserDefaults.standard
     private let log = Logger(subsystem: "one.vano.Earshot", category: "app")
@@ -307,7 +309,7 @@ final class AppModel {
             if vad == nil { vad = try await SpeechPipeline.loadVAD() }
             try await load(model)
             if settings.speakers, speakers == nil {
-                engine = .loading("Загружаю модель голосов…", progress: nil)
+                engine = .loading(String(localized: "Loading the voice model…"), progress: nil)
                 let threshold = defaults.double(forKey: DefaultsKey.speakerThreshold)
                 speakers = try await SpeakerIdentifier.load(threshold: Float(threshold), ownerVoice: defaults.ownerVoice)
                 appliedVoice = (threshold, defaults.ownerVoice)
@@ -315,7 +317,7 @@ final class AppModel {
                 speakers = nil
             }
         } catch {
-            engine = .failed("Не удалось загрузить \(model.title): \(error.localizedDescription)")
+            engine = .failed(String(localized: "Could not load \(model.title): \(error.localizedDescription)"))
             log.error("Model load failed: \(error)")
             return
         }
@@ -357,7 +359,7 @@ final class AppModel {
 
     private func load(_ model: SpeechModel) async throws {
         let onDisk = model.isDownloaded()
-        engine = .loading(onDisk ? "Загружаю \(model.title)…" : "Скачиваю \(model.title)…", progress: onDisk ? nil : 0)
+        engine = .loading(onDisk ? String(localized: "Loading \(model.title)…") : String(localized: "Downloading \(model.title)…"), progress: onDisk ? nil : 0)
         try await transcriber.load(model) { [weak self] phase in
             Task { @MainActor in self?.loadProgress(phase, model) }
         }
@@ -366,8 +368,8 @@ final class AppModel {
     private func loadProgress(_ phase: Transcriber.LoadPhase, _ model: SpeechModel) {
         guard case .loading = engine else { return }
         switch phase {
-        case .downloading(let fraction): engine = .loading("Скачиваю \(model.title)…", progress: fraction)
-        case .compiling: engine = .loading("Готовлю \(model.title) для Neural Engine…", progress: nil)
+        case .downloading(let fraction): engine = .loading(String(localized: "Downloading \(model.title)…"), progress: fraction)
+        case .compiling: engine = .loading(String(localized: "Preparing \(model.title) for the Neural Engine…"), progress: nil)
         }
     }
 
@@ -382,7 +384,7 @@ final class AppModel {
         captureProblems[source] = nil
         guard await allowed(source) else {
             captureProblems[source] =
-                source == .microphone ? "Нет доступа к микрофону" : "Нет доступа к записи системного звука"
+                source == .microphone ? String(localized: "No access to the microphone") : String(localized: "No access to system audio recording")
             blocked.insert(source)
             return
         }
@@ -402,7 +404,7 @@ final class AppModel {
                 try capture.start()
             }
         } catch {
-            captureProblems[source] = "Не удалось запустить: \(error.localizedDescription)"
+            captureProblems[source] = String(localized: "Could not start: \(error.localizedDescription)")
             log.error("\(source.rawValue, privacy: .public) capture failed: \(error)")
         }
     }
@@ -459,7 +461,7 @@ final class AppModel {
         if blocked.contains(where: { permissions[$0] == .granted }), restartTask == nil { restart() }
     }
 
-    /// The "Разрешить" button: the system prompt if never asked, otherwise the privacy pane.
+    /// The "Allow" button: the system prompt if never asked, otherwise the privacy pane.
     func requestPermission(_ source: Source) {
         guard Permissions.state(source) == .notAsked else {
             PrivacySettings.open(source)
@@ -486,7 +488,7 @@ final class AppModel {
         }
         let index = today.lastIndex { $0.start <= utterance.start }.map { $0 + 1 } ?? 0
         today.insert(utterance, at: index)
-        if let label = utterance.speaker, label != SpeakerIdentifier.owner {
+        if let label = utterance.speaker, label != SpeakerLabel.owner {
             labeledSinceGuess += 1
             guessNamesIfDue()
         }
@@ -500,7 +502,7 @@ final class AppModel {
 
     // MARK: - Speakers
 
-    /// "Маша" for a guessed or typed name, else the label ("Собеседник 2"), nil when unknown.
+    /// "Masha" for a guessed or typed name, else the label ("Speaker 2"), nil when unknown.
     func speakerName(_ utterance: Utterance, names: SpeakerNames? = nil) -> String? {
         utterance.speaker.map { (names ?? speakerNames).display($0) }
     }
@@ -508,7 +510,7 @@ final class AppModel {
     /// Labels heard today, in order of first appearance.
     var todayLabels: [String] {
         var seen: [String] = []
-        for label in today.compactMap(\.speaker) where label != SpeakerIdentifier.owner && !seen.contains(label) {
+        for label in today.compactMap(\.speaker) where label != SpeakerLabel.owner && !seen.contains(label) {
             seen.append(label)
         }
         return seen
@@ -531,7 +533,7 @@ final class AppModel {
         let recent = Array(today.suffix(80))
         let day = day
         guessTask = Task {
-            let workID = begin(Work(title: "Ищу имена говорящих"))
+            let workID = begin(Work(title: String(localized: "Looking for speakers’ names")))
             defer {
                 guessTask = nil
                 end(workID)
@@ -557,7 +559,7 @@ final class AppModel {
         guard voiceRecording == nil else { return }
         voiceError = nil
         guard let speakers, microphone?.isRunning == true else {
-            voiceError = "Нужны включённые микрофон и «Различать говорящих»"
+            voiceError = String(localized: "Turn on the microphone and “Tell speakers apart” first")
             return
         }
         voiceRecording = 0
@@ -571,10 +573,10 @@ final class AppModel {
             }
             let samples = router.voiceSample(stop: true)
             do {
-                guard Double(samples.count) >= target else { throw SettingsError("микрофон не прислал звук") }
+                guard Double(samples.count) >= target else { throw SettingsError(String(localized: "the microphone sent no sound")) }
                 defaults.ownerVoice = try await speakers.voiceprint(samples)
             } catch {
-                voiceError = "Не получилось: \(error.localizedDescription)"
+                voiceError = String(localized: "It didn’t work: \(error.localizedDescription)")
             }
             voiceRecording = nil
         }
@@ -615,7 +617,7 @@ final class AppModel {
         today.removeAll { $0.id == utterance.id }
     }
 
-    /// "Забыть последние N минут".
+    /// "Forget the last N minutes".
     func forget(minutes: Int) async {
         let now = Date()
         let interval = DateInterval(start: now.addingTimeInterval(-Double(minutes) * 60), end: now)
@@ -627,13 +629,25 @@ final class AppModel {
     func deleteDay(_ day: Date) async {
         do { try await store.delete(in: Self.interval(of: day)) } catch { log.error("Delete day failed: \(error)") }
         clips.delete(day: day)
-        if day == self.day { today = [] }
+        await deleteVoices { try SpeakerFiles.delete(day: day) }
+        if day == self.day {
+            today = []
+            speakerNames = SpeakerNames()
+        }
     }
 
     func deleteAll() async {
         do { try await store.deleteAll() } catch { log.error("Delete all failed: \(error)") }
         clips.deleteAll()
+        await deleteVoices { try SpeakerFiles.deleteAll() }
         today = []
+        speakerNames = SpeakerNames()
+    }
+
+    /// Voiceprints and names go with the text they belong to; the ones in memory too, or they would be saved again.
+    private func deleteVoices(_ deleteFiles: () throws -> Void) async {
+        await speakers?.forget()
+        do { try deleteFiles() } catch { log.error("Deleting voices failed: \(error)") }
     }
 
     private func purge() {
@@ -646,6 +660,7 @@ final class AppModel {
         Task {
             try? await store.purge(keepingDays: days)
             try? clips.purge(keepingDays: clipDays)
+            try? SpeakerFiles.purge(keepingDays: days)
         }
     }
 
@@ -682,7 +697,7 @@ final class AppModel {
             if let index = answers.firstIndex(where: { $0.id == id }) { change(&answers[index]) }
         }
         do {
-            update { $0.status = "Читаю реплики…" }
+            update { $0.status = String(localized: "Reading the transcript…") }
             let endpoint = try await endpoint()
             var utterances = await store.utterances(in: window.interval(workdayHours: defaults.workdayHours))
             if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
@@ -741,13 +756,13 @@ final class AppModel {
         let window = TimeWindow.workday
         let utterances = await store.utterances(in: window.interval(workdayHours: defaults.workdayHours))
         guard utterances.count >= 3 else { return }
-        let answer = Answer(question: "Саммари рабочего дня", window: window.title)
+        let answer = Answer(question: String(localized: "Workday summary"), window: window.title)
         answers.append(answer)
         await run(answer.id, question: Self.templates[0].question, window: window)
         guard let result = answers.first(where: { $0.id == answer.id }), result.error == nil, !result.text.isEmpty
         else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Саммари рабочего дня"
+        content.title = String(localized: "Workday summary")
         content.body = String(result.text.replacingOccurrences(of: "**", with: "").prefix(400))
         content.userInfo = ["page": "ask"]
         let request = UNNotificationRequest(identifier: "workday-summary", content: content, trigger: nil)
@@ -798,5 +813,5 @@ final class AppModel {
 
 extension Source {
     var symbol: String { self == .microphone ? "mic" : "speaker.wave.2" }
-    var title: String { self == .microphone ? "Микрофон" : "Системный звук" }
+    var title: String { self == .microphone ? String(localized: "Microphone") : String(localized: "System audio") }
 }

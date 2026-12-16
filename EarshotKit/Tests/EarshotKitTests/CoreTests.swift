@@ -85,7 +85,6 @@ private func u(_ start: String, _ seconds: TimeInterval = 3, _ source: Source = 
         let early = TimeWindow.workday.interval(now: date("2026-11-16T07:00:00"), calendar: utc)
         #expect(early.duration == 0)
         #expect(TimeWindow.yesterday.interval(now: now, calendar: utc).duration == 86400)
-        #expect(TimeWindow.lastMinutes(180).title == "Последние 3 ч")
     }
 }
 
@@ -144,5 +143,48 @@ private func u(_ start: String, _ seconds: TimeInterval = 3, _ source: Source = 
         #expect(gated.accepts(loud))
         #expect(gated.accepts(system), "system audio is never gated")
         #expect(SpeechPipeline.Settings().accepts(quiet), "no gate by default")
+    }
+}
+
+@Suite struct SpeakerLabelTests {
+    @Test func titlesAndLabelsFromOlderVersions() async throws {
+        #expect(SpeakerLabel.title("Me", in: .ru) == "Я" && SpeakerLabel.title("Me", in: .en) == "Me")
+        #expect(SpeakerLabel.title("Speaker 2", in: .ru) == "Собеседник 2")
+        #expect(SpeakerLabel.title("Nearby 1", in: .ru) == "Рядом 1")
+        #expect(SpeakerLabel.title("Nearby Anna", in: .ru) == "Nearby Anna", "a name is not a label")
+        #expect(["Я", "Собеседник 12", "Рядом 1", "Маша", "Speaker 3"].map(SpeakerLabel.canonical)
+            == ["Me", "Speaker 12", "Nearby 1", "Маша", "Speaker 3"])
+
+        let dir = FileManager.default.temporaryDirectory.appending(path: "labels-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = TranscriptStore(directory: dir, calendar: utc)
+        var old = u("2026-11-16T10:00:00", 3, .system)
+        old.speaker = "Собеседник 1"
+        try await store.append(old)
+        #expect(await store.utterances(in: DateInterval(start: old.start, duration: 1)).first?.speaker == "Speaker 1")
+        try SpeakerNames(entries: ["Собеседник 1": .init(name: "Анна", manual: true)]).save(day: old.start, directory: dir)
+        #expect(SpeakerNames.load(day: old.start, directory: dir).display("Speaker 1") == "Анна")
+    }
+}
+
+@Suite struct SpeakerFilesTests {
+    @Test func voicesGoWithTheText() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "speakers-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for name in ["2026-10-01-mic", "2026-10-01-names", "2026-11-15-system", "2026-11-16-mic", "2026-11-16-names"] {
+            try Data("[]".utf8).write(to: dir.appending(path: name + ".json"))
+        }
+        func left() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() }
+        let noon = date("2026-11-16T12:00:00")
+
+        try SpeakerFiles.purge(keepingDays: 0, now: noon, directory: dir)
+        #expect(try left().count == 5, "0 keeps everything")
+        try SpeakerFiles.purge(keepingDays: 30, now: noon, directory: dir)
+        #expect(try left() == ["2026-11-15-system.json", "2026-11-16-mic.json", "2026-11-16-names.json"])
+        try SpeakerFiles.delete(day: noon, directory: dir)
+        #expect(try left() == ["2026-11-15-system.json"])
+        try SpeakerFiles.deleteAll(directory: dir)
+        #expect(try left().isEmpty)
     }
 }

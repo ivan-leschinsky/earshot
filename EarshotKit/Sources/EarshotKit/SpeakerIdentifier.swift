@@ -5,11 +5,9 @@ import os
 
 /// Who spoke a phrase: per-day voice clusters from WeSpeaker embeddings (ADR-0017).
 ///
-/// System audio voices become "Собеседник 1, 2…". Microphone phrases are told apart only once the owner has
-/// recorded a voice sample: their voice is "Я", other voices in the room "Рядом 1, 2…".
+/// System audio voices become "Speaker 1, 2…". Microphone phrases are told apart only once the owner has
+/// recorded a voice sample: their voice is "Me", other voices in the room "Nearby 1, 2…".
 public actor SpeakerIdentifier {
-    public static let owner = "Я"
-
     private let diarizer = DiarizerManager()
     private var managers: [Source: SpeakerManager] = [:]
     private var day: Date?
@@ -59,7 +57,7 @@ public actor SpeakerIdentifier {
         if !known.contains(speaker.id) {
             // FluidAudio 0.18.3 ignores assignSpeaker(newName:) and names it "Speaker N": rename here.
             let others = manager.getSpeakerList().filter { !$0.isPermanent }.count
-            speaker.name = "\(source == .system ? "Собеседник" : "Рядом") \(others)"
+            speaker.name = SpeakerLabel.numbered(source, others)
             manager.upsertSpeaker(speaker)
         }
         managers[source] = manager
@@ -78,6 +76,11 @@ public actor SpeakerIdentifier {
         self.ownerVoice = ownerVoice
     }
 
+    /// Drops the voices held in memory, so files deleted by `SpeakerFiles` are not written again.
+    public func forget() {
+        managers = [:]
+    }
+
     // MARK: - Day state on disk, so labels survive a restart within the day
 
     private func makeManager(_ source: Source, day: Date) -> SpeakerManager {
@@ -85,13 +88,17 @@ public actor SpeakerIdentifier {
         var manager = SpeakerManager(speakerThreshold: threshold, embeddingThreshold: 0.28, minSpeechDuration: 2)
         if source == .microphone, let ownerVoice {
             manager.initializeKnownSpeakers([
-                Speaker(id: "owner", name: Self.owner, currentEmbedding: ownerVoice, isPermanent: true)
+                Speaker(id: "owner", name: SpeakerLabel.owner, currentEmbedding: ownerVoice, isPermanent: true)
             ])
         }
         if let data = try? Data(contentsOf: file(source, day: day)),
             let saved = try? JSONDecoder().decode([Speaker].self, from: data)
         {
-            manager.initializeKnownSpeakers(saved.filter { !$0.isPermanent })
+            manager.initializeKnownSpeakers(saved.filter { !$0.isPermanent }.map {
+                var speaker = $0
+                speaker.name = SpeakerLabel.canonical(speaker.name)
+                return speaker
+            })
         }
         return manager
     }
@@ -129,9 +136,9 @@ public struct SpeakerNames: Codable, Sendable, Equatable {
         self.entries = entries
     }
 
-    /// The name for a label, or the label itself.
+    /// The name for a label, or the label itself in the interface language.
     public func display(_ label: String) -> String {
-        entries[label].map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? label
+        entries[label].map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? SpeakerLabel.title(label)
     }
 
     /// Adds guessed names, keeping the owner's own ones.
@@ -149,11 +156,44 @@ public struct SpeakerNames: Codable, Sendable, Equatable {
     public static func load(day: Date, directory: URL = EarshotPaths.speakers) -> SpeakerNames {
         let url = directory.appending(path: "\(dayName(day))-names.json")
         guard let data = try? Data(contentsOf: url) else { return SpeakerNames() }
-        return (try? JSONDecoder().decode(SpeakerNames.self, from: data)) ?? SpeakerNames()
+        guard let saved = try? JSONDecoder().decode(SpeakerNames.self, from: data) else { return SpeakerNames() }
+        return SpeakerNames(
+            entries: Dictionary(saved.entries.map { (SpeakerLabel.canonical($0.key), $0.value) }, uniquingKeysWith: { $1 }))
     }
 
     public func save(day: Date, directory: URL = EarshotPaths.speakers) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(self).write(to: directory.appending(path: "\(Self.dayName(day))-names.json"), options: .atomic)
+    }
+}
+
+/// The day files of voices and names (`Speakers/2026-11-16-*.json`). Voiceprints identify people, so they are deleted
+/// together with the text they belong to.
+public enum SpeakerFiles {
+    /// Deletes files of days older than `days` days. `days <= 0` keeps everything.
+    public static func purge(
+        keepingDays days: Int, now: Date = Date(), calendar: Calendar = .current, directory: URL = EarshotPaths.speakers
+    ) throws {
+        guard days > 0, let cutoff = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now))
+        else { return }
+        // ISO day names sort by date.
+        let oldest = SpeakerNames.dayName(cutoff)
+        try delete(in: directory) { $0.prefix(10) < oldest }
+    }
+
+    public static func delete(day: Date, directory: URL = EarshotPaths.speakers) throws {
+        let name = SpeakerNames.dayName(day)
+        try delete(in: directory) { $0.hasPrefix(name) }
+    }
+
+    public static func deleteAll(directory: URL = EarshotPaths.speakers) throws {
+        try delete(in: directory) { _ in true }
+    }
+
+    private static func delete(in directory: URL, where matches: (String) -> Bool) throws {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasSuffix(".json") && matches(name) {
+            try FileManager.default.removeItem(at: directory.appending(path: name))
+        }
     }
 }

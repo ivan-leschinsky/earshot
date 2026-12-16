@@ -127,5 +127,5 @@ public final class MicrophoneCapture {
 public enum CaptureError: LocalizedError {
     case noInputDevice
 
-    public var errorDescription: String? { "Нет доступного микрофона" }
+    public var errorDescription: String? { localized("No microphone available") }
 }

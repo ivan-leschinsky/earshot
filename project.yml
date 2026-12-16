@@ -1,12 +1,16 @@
 name: Earshot
 options:
   bundleIdPrefix: one.vano
+  developmentLanguage: en
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
 packages:
   EarshotKit:
     path: EarshotKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 targets:
   Earshot:
     type: application
@@ -16,6 +20,7 @@ targets:
     dependencies:
       - package: EarshotKit
         product: EarshotKit
+      - package: Sparkle
     info:
       path: Earshot/Info.plist
       properties:
@@ -23,25 +28,30 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
+        # Sparkle (ADR-0019): checks daily without asking, never installs by itself. scripts/package-release.sh adds the feed.
+        SUEnableAutomaticChecks: true
+        SUAllowsAutomaticUpdates: false
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
-        NSMicrophoneUsageDescription: Earshot слушает микрофон и локально превращает речь в текст. Звук не покидает Mac и не сохраняется.
-        NSAudioCaptureUsageDescription: Earshot слушает системный звук (собеседников в звонках) и локально превращает речь в текст. Звук не покидает Mac и не сохраняется.
+        NSMicrophoneUsageDescription: Earshot listens to the microphone and turns speech into text on this Mac. Sound never leaves the Mac, and is saved only if you turn that on.
+        NSAudioCaptureUsageDescription: Earshot listens to system audio (the other side of calls) and turns speech into text on this Mac. Sound never leaves the Mac, and is saved only if you turn that on.
     entitlements:
       path: Earshot/Earshot.entitlements
       properties:
         com.apple.security.device.audio-input: true
+        # Without a paid Apple account the app and Sparkle.framework have no common Team ID to validate.
+        com.apple.security.cs.disable-library-validation: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: one.vano.Earshot
         PRODUCT_NAME: Earshot
-        MARKETING_VERSION: 0.1.0
+        MARKETING_VERSION: 0.2.0
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: Apple Development
-        DEVELOPMENT_TEAM: 
+        # Ad-hoc by default; the Makefile takes SIGN_IDENTITY and DEVELOPMENT_TEAM.
+        CODE_SIGN_IDENTITY: "-"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         DEAD_CODE_STRIPPING: YES

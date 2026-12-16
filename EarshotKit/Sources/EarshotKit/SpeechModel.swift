@@ -21,9 +21,9 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
 
     public var summary: String {
         switch self {
-        case .parakeetV3: "Баланс скорости и точности. Neural Engine, ~90 МБ памяти."
-        case .parakeetUltra: "Дообученная v3: точнее на русском и английском, та же скорость."
-        case .parakeetRedux: "Меньше на диске, но идёт мимо Neural Engine: ~2.6 ГБ памяти и долгий старт."
+        case .parakeetV3: localized("Balance of speed and accuracy. Neural Engine, ~90 MB of memory.")
+        case .parakeetUltra: localized("Fine-tuned v3: more accurate in Russian and English, same speed.")
+        case .parakeetRedux: localized("Smaller on disk, but bypasses the Neural Engine: ~2.6 GB of memory and a slow start.")
         }
     }
 
@@ -65,7 +65,7 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
         directory(in: root).allocatedSize
     }
 
-    /// Downloads the model files without loading them (settings: "Скачать").
+    /// Downloads the model files without loading them (settings: "Download").
     public func download(in root: URL = EarshotPaths.models, progress: (@Sendable (Double) -> Void)? = nil) async throws {
         _ = try await AsrModels.download(to: directory(in: root), version: version) { progress?($0.fractionCompleted) }
     }
@@ -84,9 +84,9 @@ public enum LanguageHint: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .auto: "Авто (русский и английский)"
-        case .ru: "Только русский"
-        case .en: "Только английский"
+        case .auto: localized("Auto (Russian and English)")
+        case .ru: localized("Russian only")
+        case .en: localized("English only")
         }
     }
 

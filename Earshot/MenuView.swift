@@ -22,6 +22,11 @@ struct MenuView: View {
             Divider()
             questions
             Divider()
+            if let updater = model.updater, let version = updater.available {
+                Button("Update to \(version)…", systemImage: "arrow.down.circle") { updater.check() }
+                    .buttonStyle(.plain)
+                Divider()
+            }
             footer
         }
         .padding(14)
@@ -40,12 +45,12 @@ struct MenuView: View {
                 case .failed(let message):
                     Text(message).font(.caption).foregroundStyle(.red)
                 case .listening:
-                    Label("Слушаю, всё остаётся на этом Mac", systemImage: "lock.fill")
+                    Label("Listening; the sound stays on this Mac", systemImage: "lock.fill")
                         .font(.caption).foregroundStyle(.secondary)
                 case .paused:
-                    Text("На паузе: ничего не слушаю").font(.caption).foregroundStyle(.secondary)
+                    Text("Paused: not listening").font(.caption).foregroundStyle(.secondary)
                 case .starting:
-                    Text("Запускаюсь…").font(.caption).foregroundStyle(.secondary)
+                    Text("Starting…").font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(model.work) { work in
                     let status = work.answerID.flatMap { id in model.answers.first { $0.id == id }?.status }
@@ -55,16 +60,16 @@ struct MenuView: View {
                         Text(work.started, style: .timer).monospacedDigit()
                     }
                     .font(.caption).foregroundStyle(.secondary)
-                    .help("Запрос к модели ассистента")
+                    .help("Request to the assistant’s model")
                 }
             }
             Spacer()
-            Button(model.isPaused ? "Продолжить" : "Пауза", systemImage: model.isPaused ? "play.fill" : "pause.fill") {
+            Button(model.isPaused ? "Resume" : "Pause", systemImage: model.isPaused ? "play.fill" : "pause.fill") {
                 model.togglePause()
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.bordered)
-            .help(model.isPaused ? "Продолжить слушать" : "Поставить на паузу")
+            .help(model.isPaused ? "Resume listening" : "Pause listening")
         }
     }
 
@@ -74,7 +79,7 @@ struct MenuView: View {
         let shown = (echoFilter ? EchoFilter.removingEchoes(tail) : tail).suffix(3)
         return VStack(alignment: .leading, spacing: 6) {
             if shown.isEmpty {
-                Text("Сегодня пока ничего не записано").font(.callout).foregroundStyle(.secondary)
+                Text("Nothing recorded today yet").font(.callout).foregroundStyle(.secondary)
             } else {
                 ForEach(shown) { UtteranceRow(utterance: $0, speaker: model.speakerName($0), compact: true).textSelection(.enabled) }
             }
@@ -83,26 +88,26 @@ struct MenuView: View {
 
     private var questions: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button("Что важного за 30 минут?", systemImage: "sparkles") {
+            Button("What mattered in the last 30 minutes?", systemImage: "sparkles") {
                 ask(AppModel.templates[1].question, .lastMinutes(30))
             }
-            Button("Саммари рабочего дня", systemImage: "doc.text") {
+            Button("Workday summary", systemImage: "doc.text") {
                 ask(AppModel.templates[0].question, .workday)
             }
-            Button("Задать вопрос…", systemImage: "text.bubble") { show(.ask) }
+            Button("Ask a question…", systemImage: "text.bubble") { show(.ask) }
         }
         .buttonStyle(.plain)
     }
 
     private var footer: some View {
         HStack {
-            Button("Лента") { show(.day(model.day)) }
-            Button("Настройки…") {
+            Button("Transcript") { show(.day(model.day)) }
+            Button("Settings…") {
                 NSApp.activate()
                 openSettings()
             }
             Spacer()
-            Button("Выйти") { NSApp.terminate(nil) }
+            Button("Quit") { NSApp.terminate(nil) }
         }
         .controlSize(.small)
     }
@@ -131,8 +136,8 @@ private struct SourceRow: View {
                 Image(systemName: source.symbol).frame(width: 18)
                 Text(name).lineLimit(1)
                 if source == .system, model.waitingForCall {
-                    Text("ждёт звонка").font(.caption).foregroundStyle(.secondary)
-                        .help("Системный звук распознаётся, только пока другое приложение использует микрофон")
+                    Text("waiting for a call").font(.caption).foregroundStyle(.secondary)
+                        .help("System audio is transcribed only while another app uses the microphone")
                 }
                 Spacer()
                 if isOn, model.engine == .listening, model.captureProblems[source] == nil {
@@ -144,7 +149,7 @@ private struct SourceRow: View {
                 HStack {
                     Text(problem).font(.caption).foregroundStyle(.red)
                     if model.blocked.contains(source) {
-                        Button("Разрешить…") { model.requestPermission(source) }.controlSize(.small)
+                        Button("Allow…") { model.requestPermission(source) }.controlSize(.small)
                     }
                 }
             }
@@ -182,14 +187,14 @@ struct LevelMeter: View {
                 }
                 .frame(height: 6)
                 if showsValue {
-                    Text(decibels <= Self.floor ? "тишина" : "\(Int(decibels.rounded())) дБ")
+                    Text(decibels <= Self.floor ? "silence" : "\(Int(decibels.rounded())) dB")
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         .frame(width: 56, alignment: .trailing)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Уровень: \(source.title)")
-            .accessibilityValue("\(Int(decibels.rounded())) дБ")
+            .accessibilityLabel("Level: \(source.title)")
+            .accessibilityValue("\(Int(decibels.rounded())) dB")
         }
     }
 }

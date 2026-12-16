@@ -1,6 +1,6 @@
 import Foundation
 
-/// The time span a question is about. See CONTEXT.md: "Окно".
+/// The time span a question is about. See CONTEXT.md: "Time window".
 public enum TimeWindow: Hashable, Sendable, Identifiable {
     case lastMinutes(Int)
     case today
@@ -11,15 +11,15 @@ public enum TimeWindow: Hashable, Sendable, Identifiable {
         .lastMinutes(30), .lastMinutes(60), .lastMinutes(180), .today, .workday, .yesterday,
     ]
 
-    public var id: String { title }
+    public var id: Self { self }
 
     public var title: String {
         switch self {
-        case .lastMinutes(let m) where m % 60 == 0: m == 60 ? "Последний час" : "Последние \(m / 60) ч"
-        case .lastMinutes(let m): "Последние \(m) минут"
-        case .today: "Сегодня"
-        case .workday: "Рабочий день"
-        case .yesterday: "Вчера"
+        case .lastMinutes(let m) where m % 60 == 0: m == 60 ? localized("Last hour") : localized("Last \(m / 60) hours")
+        case .lastMinutes(let m): localized("Last \(m) minutes")
+        case .today: localized("Today")
+        case .workday: localized("Workday")
+        case .yesterday: localized("Yesterday")
         }
     }
 

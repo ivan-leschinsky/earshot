@@ -14,7 +14,7 @@ public struct ChatMessage: Codable, Sendable, Equatable {
     public static func assistant(_ content: String) -> ChatMessage { ChatMessage(role: "assistant", content: content) }
 }
 
-/// See CONTEXT.md: "Эндпоинт". baseURL is e.g. http://localhost:11434/v1.
+/// See CONTEXT.md: "Endpoint". baseURL is e.g. http://localhost:11434/v1.
 public struct LLMEndpoint: Sendable, Equatable {
     public var baseURL: URL
     public var model: String
@@ -36,13 +36,13 @@ extension LLMEndpoint {
         baseURL base: String, model: String, apiKey: String?, contextTokens: Int, session: URLSession = .shared
     ) async throws -> LLMEndpoint {
         guard let url = URL(string: base), url.scheme != nil, url.host() != nil else {
-            throw SettingsError("Укажите эндпоинт ассистента в настройках, например \(DefaultsValue.llmBaseURL)")
+            throw SettingsError(localized("Set the assistant's endpoint in settings, for example \(DefaultsValue.llmBaseURL)"))
         }
         var endpoint = LLMEndpoint(baseURL: url, model: model, apiKey: apiKey)
         if await isOllama(url, session: session) { endpoint.ollamaContextTokens = contextTokens }
         if model.isEmpty {
             guard let first = try await LLMClient(endpoint: endpoint, session: session).listModels().first else {
-                throw SettingsError("На эндпоинте \(base) нет ни одной модели")
+                throw SettingsError(localized("The endpoint \(base) has no models"))
             }
             endpoint.model = first
         }
@@ -85,8 +85,8 @@ public struct LLMError: LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         let detail = message.isEmpty ? "" : ": \(message)"
-        if let status { return "Ассистент ответил ошибкой HTTP \(status)\(detail)" }
-        return "Ассистент ответил ошибкой\(detail)"
+        if let status { return localized("The assistant answered with an error: HTTP \(status)") + detail }
+        return localized("The assistant answered with an error") + detail
     }
 }
 

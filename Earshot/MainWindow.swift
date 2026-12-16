@@ -12,8 +12,8 @@ struct MainWindow: View {
         @Bindable var model = model
         NavigationSplitView {
             List(selection: $model.page) {
-                Label("Спросить", systemImage: "sparkles").tag(AppModel.Page.ask)
-                Section("Лента") {
+                Label("Ask", systemImage: "sparkles").tag(AppModel.Page.ask)
+                Section("Transcript") {
                     ForEach(days, id: \.self) { day in
                         Label(Self.title(of: day), systemImage: "calendar").tag(AppModel.Page.day(day))
                     }
@@ -31,9 +31,9 @@ struct MainWindow: View {
 
     static func title(of day: Date) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Сегодня" }
-        if calendar.isDateInYesterday(day) { return "Вчера" }
-        return day.formatted(.dateTime.day().month(.wide).weekday(.abbreviated).locale(Locale(identifier: "ru_RU")))
+        if calendar.isDateInToday(day) { return String(localized: "Today") }
+        if calendar.isDateInYesterday(day) { return String(localized: "Yesterday") }
+        return day.formatted(.dateTime.day().month(.wide).weekday(.abbreviated))
     }
 }
 
@@ -88,7 +88,7 @@ private struct DayView: View {
                     UtteranceRow(utterance: utterance, speaker: model.speakerName(utterance, names: isToday ? nil : storedNames))
                     if model.clips.exists(utterance) {
                         let playing = player.playingID == utterance.id
-                        Button(playing ? "Стоп" : "Слушать", systemImage: playing ? "stop.fill" : "play.fill") {
+                        Button(playing ? "Stop" : "Play", systemImage: playing ? "stop.fill" : "play.fill") {
                             player.toggle(utterance, url: model.clips.url(for: utterance))
                         }
                         .labelStyle(.iconOnly)
@@ -98,10 +98,10 @@ private struct DayView: View {
             }
             .contextMenu(forSelectionType: UUID.self) { ids in
                 let picked = items.filter { ids.contains($0.id) }
-                Button("Скопировать") { copyToPasteboard(picked.count == 1 ? picked[0].text : plainText(picked)) }
-                Button("Сохранить звук…") { saveAudio(picked) }
+                Button("Copy") { copyToPasteboard(picked.count == 1 ? picked[0].text : plainText(picked)) }
+                Button("Save audio…") { saveAudio(picked) }
                     .disabled(!picked.contains(where: model.clips.exists))
-                Button("Удалить", role: .destructive) {
+                Button("Delete", role: .destructive) {
                     Task {
                         for utterance in picked { await model.delete(utterance) }
                         stored.removeAll { ids.contains($0.id) }
@@ -119,41 +119,41 @@ private struct DayView: View {
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView(
-                    search.isEmpty ? "Реплик нет" : "Ничего не найдено", systemImage: "waveform",
-                    description: Text(search.isEmpty ? "Здесь появится текст того, что звучало рядом." : ""))
+                    search.isEmpty ? "No lines" : "Nothing found", systemImage: "waveform",
+                    description: Text(search.isEmpty ? "The text of what was said nearby will appear here." : ""))
             }
         }
-        .searchable(text: $search, prompt: "Поиск по репликам")
+        .searchable(text: $search, prompt: "Search lines")
         .navigationTitle(MainWindow.title(of: day))
-        .navigationSubtitle("\(items.count) реплик")
+        .navigationSubtitle("\(items.count) lines")
         .toolbar {
             let transcript = plainText(items)
-            Button("Скопировать", systemImage: "doc.on.doc") { copyToPasteboard(transcript) }
-                .help("Скопировать реплики дня")
+            Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(transcript) }
+                .help("Copy the day’s lines")
                 .disabled(items.isEmpty)
             ShareLink(item: transcript).disabled(items.isEmpty)
             let picked = selection.isEmpty ? items : items.filter { selection.contains($0.id) }
-            Button("Сохранить звук", systemImage: "waveform.badge.plus") { saveAudio(picked) }
-                .help(selection.isEmpty ? "Склеить звук всех реплик в один файл .m4a" : "Склеить звук выделенных реплик в один файл .m4a")
+            Button("Save audio", systemImage: "waveform.badge.plus") { saveAudio(picked) }
+                .help(selection.isEmpty ? "Join the audio of all lines into one .m4a file" : "Join the audio of the selected lines into one .m4a file")
                 .disabled(!picked.contains(where: model.clips.exists))
-            Menu("Удалить", systemImage: "trash") {
+            Menu("Delete", systemImage: "trash") {
                 if isToday {
-                    Button("Забыть последние 5 минут") { Task { await model.forget(minutes: 5) } }
-                    Button("Забыть последние 30 минут") { Task { await model.forget(minutes: 30) } }
+                    Button("Forget the last 5 minutes") { Task { await model.forget(minutes: 5) } }
+                    Button("Forget the last 30 minutes") { Task { await model.forget(minutes: 30) } }
                     Divider()
                 }
-                Button("Удалить весь день…", role: .destructive) { confirmDelete = true }
+                Button("Delete the whole day…", role: .destructive) { confirmDelete = true }
             }
         }
-        .confirmationDialog("Удалить все реплики за \(MainWindow.title(of: day).lowercased())?", isPresented: $confirmDelete) {
-            Button("Удалить", role: .destructive) {
+        .confirmationDialog("Delete all lines of this day?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) {
                 Task {
                     await model.deleteDay(day)
                     stored = []
                 }
             }
         } message: {
-            Text("Это нельзя отменить.")
+            Text("This can’t be undone.")
         }
         .task {
             if !isToday {
@@ -163,7 +163,7 @@ private struct DayView: View {
         }
     }
 
-    /// The feed as plain text, one phrase per line: "09:41 Имя: текст".
+    /// The feed as plain text, one phrase per line: "09:41 Name: text".
     private func plainText(_ items: [Utterance]) -> String {
         let names = isToday ? nil : storedNames
         return items.map { utterance in
@@ -221,17 +221,17 @@ private struct AskView: View {
             .overlay {
                 if model.answers.isEmpty {
                     ContentUnavailableView(
-                        "Спросите про свой день", systemImage: "sparkles",
+                        "Ask about your day", systemImage: "sparkles",
                         description: Text(
-                            "Ассистент ответит по репликам выбранного окна. Текст уходит только на эндпоинт из настроек."))
+                            "The assistant answers from the lines of the chosen period. The text goes only to the endpoint from settings."))
                 }
             }
             Divider()
             composer
         }
-        .navigationTitle("Спросить")
+        .navigationTitle("Ask")
         .toolbar {
-            Button("Очистить", systemImage: "eraser") { model.answers.removeAll() }
+            Button("Clear", systemImage: "eraser") { model.answers.removeAll() }
                 .disabled(model.answers.isEmpty || model.isAsking)
         }
         .onAppear { focused = true }
@@ -240,7 +240,7 @@ private struct AskView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Picker("Окно", selection: $window) {
+                Picker("Period", selection: $window) {
                     ForEach(TimeWindow.presets) { Text($0.title).tag($0) }
                 }
                 .fixedSize()
@@ -251,15 +251,15 @@ private struct AskView: View {
             }
             .disabled(model.isAsking)
             HStack(alignment: .bottom) {
-                TextField("Вопрос про выбранное окно…", text: $question, axis: .vertical)
+                TextField("A question about this period…", text: $question, axis: .vertical)
                     .lineLimit(1...6)
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
                     .onSubmit(send)
                 if model.isAsking {
-                    Button("Стоп", systemImage: "stop.fill") { model.stopAsking() }
+                    Button("Stop", systemImage: "stop.fill") { model.stopAsking() }
                 } else {
-                    Button("Спросить", systemImage: "arrow.up", action: send)
+                    Button("Ask", systemImage: "arrow.up", action: send)
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -286,8 +286,8 @@ private struct AnswerView: View {
                 Text(answer.window).font(.caption).foregroundStyle(.secondary)
                 if !answer.text.isEmpty, answer.status == nil {
                     let text = "\(answer.question)\n\n\(answer.text)"
-                    Button("Скопировать", systemImage: "doc.on.doc") { copyToPasteboard(text) }
-                        .help("Скопировать ответ")
+                    Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) }
+                        .help("Copy the answer")
                     ShareLink(item: text)
                 }
             }

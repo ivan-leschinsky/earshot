@@ -27,8 +27,12 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Earshot слушает системный звук (собеседников в звонках) и локально превращает речь в текст. Звук не покидает Mac и не сохраняется.</string>
+	<string>Earshot listens to system audio (the other side of calls) and turns speech into text on this Mac. Sound never leaves the Mac, and is saved only if you turn that on.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Earshot слушает микрофон и локально превращает речь в текст. Звук не покидает Mac и не сохраняется.</string>
+	<string>Earshot listens to the microphone and turns speech into text on this Mac. Sound never leaves the Mac, and is saved only if you turn that on.</string>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 </dict>
 </plist>

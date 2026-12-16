@@ -55,5 +55,5 @@ public actor Transcriber {
 public enum TranscriberError: LocalizedError {
     case notLoaded
 
-    public var errorDescription: String? { "Модель распознавания ещё не загружена" }
+    public var errorDescription: String? { localized("The speech model is not loaded yet") }
 }
