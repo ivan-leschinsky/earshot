@@ -1,18 +1,17 @@
-# Распознаём только речь, звук не храним
+# Recognize speech only, keep no sound
 
-**Вопрос.** Как слушать постоянно и не греть Mac, и что делать с самим звуком?
+**Question.** How to listen all the time without heating the Mac, and what to do with the sound itself?
 
-**Решение.** Звук идёт кусками по 256 мс (4096 отсчётов, 16 кГц моно) в Silero VAD. Свой сегментатор по
-вероятности речи собирает фразу: начало при вероятности выше порога, конец после ~0.8 с тишины, плюс один кусок
-до начала (чтобы не съесть первый слог), обрезка на 30 с, фразы короче 0.4 с выбрасываются. Только готовая фраза
-идёт в Parakeet. Звук нигде не пишется на диск, после распознавания буфер освобождается. На диск попадает
-только текст.
+**Decision.** Sound goes to Silero VAD in chunks of 256 ms (4096 samples, 16 kHz mono). Our own segmenter builds a
+phrase from the speech probabilities: it starts when the probability passes the threshold and ends after ~0.8 s of
+silence, includes one chunk before the start (so the first syllable is not lost), is cut at 30 s, and is dropped when
+shorter than 0.4 s. Only a finished phrase goes to Parakeet. Sound is not written to disk: the buffer is freed after
+recognition and only text is saved. ADR-0016 adds saved audio as an option that is off by default.
 
-**Почему свой сегментатор поверх вероятностей, а не события `speechStart/speechEnd` из FluidAudio.**
-Порог, паузу и максимальную длину пользователь крутит в настройках, а логику можно проверить тестом на
-синтетических вероятностях без модели.
+**Why our own segmenter and not FluidAudio's `speechStart/speechEnd` events.** The threshold, the pause and the maximum
+length are settings, and the logic can be tested on synthetic probabilities without a model.
 
-**Дополнение: порог громкости микрофона.** Далёкую тихую речь Parakeet слышит плохо и додумывает. Сегментатор
-считает громкость речи во фразе (RMS кусков, которые VAD счёл речью, в dBFS), и фразы микрофона тише порога
-отбрасываются до распознавания (по умолчанию −50 dBFS, настраивается и выключается; рядом в настройках живой
-уровень с отметкой порога). Системный звук порогом не режется: тихий собеседник в звонке всё равно собеседник.
+**Addition: the microphone loudness threshold.** Parakeet mishears far, quiet speech and makes things up. The segmenter
+measures how loud the speech in a phrase is (RMS of the chunks VAD took for speech, in dBFS), and microphone phrases
+below the threshold are dropped before recognition (-50 dBFS by default; adjustable, can be turned off; settings show
+the live level next to the threshold mark). System audio is not gated: a quiet person in a call is still in the call.

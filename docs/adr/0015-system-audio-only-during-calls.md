@@ -1,22 +1,21 @@
-# Системный звук только во время звонков
+# System audio only during calls
 
-**Вопрос.** Системный звук нужен ради собеседников в звонках. Но когда владелец смотрит видео или слушает
-подкаст, в ленту и в ответы ассистента попадают чужие разговоры. Как отличить звонок от видео?
+**Question.** System audio is there for the other side of calls. But when the owner watches a video or listens to a
+podcast, strangers' talk gets into the transcript and the assistant's answers. How to tell a call from a video?
 
-**Решение.** Настройка «Только во время звонков», по умолчанию включена. Раз в секунду Earshot смотрит в Core
-Audio, держит ли какое-то другое приложение устройство ввода открытым (`kAudioHardwarePropertyProcessObjectList`
-→ `kAudioProcessPropertyIsRunningInput`, macOS 14+). Zoom, Meet в браузере, Telegram и FaceTime держат микрофон
-весь звонок, даже с выключенным звуком у себя. Видео- и аудиоплееры его не открывают. Пока звонка нет, tap
-продолжает работать (индикатор уровня живой), но в конвейер вместо звука идёт тишина, и начатая фраза
-заканчивается как обычно.
+**Decision.** The setting "Only during calls", on by default. Once a second Earshot asks Core Audio whether some other app
+holds an input device open (`kAudioHardwarePropertyProcessObjectList` → `kAudioProcessPropertyIsRunningInput`, macOS
+14+). Zoom, Meet in a browser, Telegram and FaceTime hold the microphone for the whole call, even when muted. Video and
+audio players never open it. While there is no call the tap keeps working (the level meter is live), but the pipeline
+gets silence instead of sound, and a phrase in progress ends the usual way.
 
-**Проверено.** Фраза через динамики без звонка не попала в ленту. После запуска второго процесса с микрофоном
-лог: `System audio on: a call started`, и следующая фраза записалась.
+**Verified.** A phrase through the speakers without a call did not get into the transcript. After a second process opened
+the microphone, the log said `System audio on: a call started` and the next phrase was recorded.
 
-**Отклонено.**
-- *Now Playing (MediaRemote).* Приватный фреймворк, с macOS 15.4 закрыт для сторонних приложений.
-- *Список приложений для звонков и tap только на них.* Не отличает Meet от YouTube в одном браузере, и список
-  надо поддерживать.
+**Rejected.**
+- *Now Playing (MediaRemote).* A private framework, closed to third-party apps since macOS 15.4.
+- *A list of call apps and a tap on those only.* It cannot tell Meet from YouTube in one browser, and the list needs
+  upkeep.
 
-**Ограничение.** Вебинар или звонок, где владелец только слушает и приложение не открыло микрофон, не
-распознаётся. Для этого настройку можно выключить.
+**Limitation.** A webinar or call where the owner only listens and the app did not open the microphone is not recognized.
+The setting can be turned off for that.

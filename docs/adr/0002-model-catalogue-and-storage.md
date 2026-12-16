@@ -1,17 +1,16 @@
-# Каталог моделей и где они лежат
+# The model catalogue and where models are stored
 
-**Вопрос.** Какие модели распознавания предлагать на выбор и где хранить скачанное?
+**Question.** Which speech models to offer, and where to keep the downloaded ones?
 
-**Решение.** Три варианта, по умолчанию v3:
-- **Parakeet v3** (470 МБ): баланс, по умолчанию.
-- **Parakeet Ultra** (613 МБ): дообученная v3, точнее на всех языках, та же скорость.
-- **Parakeet Redux** (213 МБ): экономит диск, но на этом Mac идёт мимо ANE и держит ~2.6 ГБ памяти. В UI так и
-  написано.
+**Decision.** Three options, v3 by default:
+- **Parakeet v3** (470 MB): the balanced default.
+- **Parakeet Ultra** (613 MB): a fine-tuned v3, more accurate in every language at the same speed.
+- **Parakeet Redux** (213 MB): saves disk space, but bypasses the Neural Engine and holds ~2.6 GB of memory. The UI
+  says so.
 
-Модели скачиваются автоматически при первом выборе (с HuggingFace, это единственное, что идёт в сеть для
-распознавания). Лежат в `~/Library/Application Support/Earshot/Models/`, в настройках видно размер каждой,
-можно скачать, удалить или открыть папку в Finder.
+A model is downloaded from Hugging Face when it is first chosen; recognition uses the network for nothing else. Models
+live in `~/Library/Application Support/Earshot/Models/`. Settings show the size of each one and can download it, delete
+it, or open the folder in Finder.
 
-**Почему Application Support, а не `~/Library/Caches`.** Пользователь просил "хранение в кэше" в смысле
-"скачал один раз и лежит локально". Папку Caches macOS вправе чистить при нехватке места, и тогда модель
-пропала бы молча, а без сети распознавание встало бы. Application Support система не трогает.
+**Why Application Support and not `~/Library/Caches`.** macOS may clear Caches when space runs low. The model would
+vanish silently, and without a network recognition would stop. The system leaves Application Support alone.

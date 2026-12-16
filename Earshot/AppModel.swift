@@ -374,6 +374,10 @@ final class AppModel {
     }
 
     private func startCapture(_ settings: EngineSettings) async {
+        #if DEBUG
+        // Demo data for screenshots: real speech must not get into it.
+        if ProcessInfo.processInfo.environment["EARSHOT_DATA"] != nil { return }
+        #endif
         if settings.microphone { await start(.microphone, settings) }
         if settings.system { await start(.system, settings) }
         if captureProblems.keys.contains(where: { !blocked.contains($0) }) { retryCapture(settings) }

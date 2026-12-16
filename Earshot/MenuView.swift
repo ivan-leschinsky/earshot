@@ -134,14 +134,14 @@ private struct SourceRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Image(systemName: source.symbol).frame(width: 18)
-                Text(name).lineLimit(1)
+                Text(name).lineLimit(1).layoutPriority(1)
                 if source == .system, model.waitingForCall {
-                    Text("waiting for a call").font(.caption).foregroundStyle(.secondary)
+                    Text("waiting for a call").font(.caption).foregroundStyle(.secondary).fixedSize()
                         .help("System audio is transcribed only while another app uses the microphone")
                 }
                 Spacer()
                 if isOn, model.engine == .listening, model.captureProblems[source] == nil {
-                    LevelMeter(source: source).frame(width: 64)
+                    LevelMeter(source: source).frame(minWidth: 24, maxWidth: 64)
                 }
                 Toggle(source.title, isOn: $isOn).toggleStyle(.switch).controlSize(.mini).labelsHidden()
             }

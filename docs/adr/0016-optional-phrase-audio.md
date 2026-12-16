@@ -1,35 +1,32 @@
-# Звук фраз можно хранить, по желанию и недолго
+# The audio of phrases can be kept, by choice and not for long
 
-Уточняет ADR-0003 («звук не храним»).
+Refines ADR-0003 ("keep no sound").
 
-**Вопрос.** Владелец хочет иногда переслушать, что было сказано на самом деле: распознавание ошибается, а
-ответ ассистента хочется проверить. Хранить ли звук и в каком виде?
+**Question.** Sometimes the owner wants to hear what was really said: recognition makes mistakes, and an answer of the
+assistant may need checking. Should sound be kept, and how?
 
-**Решение.** Настройка «Сохранять звук фраз», по умолчанию выключена. Когда включена, рядом с каждой репликой
-сохраняется звук её фразы: AAC 48 кГц моно, 64 кбит/с (около 8 КБ на секунду речи), файл
-`Audio/ГГГГ-ММ-ДД/<id реплики>.m4a`. Срок: 1, 7 (по умолчанию) или 30 дней, или «пока хранится текст». Звук
-удаляется вместе со своей репликой, днём, «забыть последние N минут» и «удалить всё», и никогда не живёт дольше
-текста: без реплики его не найти. В ленте у такой реплики кнопка ▶.
+**Decision.** The setting "Keep the audio of phrases", off by default. When it is on, the sound of each utterance's phrase
+is saved: AAC 48 kHz mono, 64 kbit/s (about 8 KB per second of speech), in `Audio/YYYY-MM-DD/<utterance id>.m4a`. It is
+kept for 1, 7 (the default) or 30 days, or as long as the text. Sound is deleted with its utterance, with the day, with
+"forget the last N minutes" and with "delete all", and never outlives the text: without the utterance it can't be found.
+Such a line has a ▶ button in the transcript.
 
-**Склейка.** Файлы названы по id реплики, и найти в Finder нужный разговор нельзя. Поэтому в ленте реплики
-выделяются (клик, ⇧/⌘-клик, ⌘A), и «Сохранить звук…» склеивает звук выделенных (или, из тулбара без выделения,
-всех реплик дня) в один `.m4a` по порядку времени, в место, выбранное владельцем, и показывает файл в Finder.
-Между фразами остаётся настоящая пауза, но не длиннее 2 с: ритм разговора слышен, а час тишины в файл не попадает.
-Реплики без звука пропускаются, эхо не попадает, потому что лента его уже скрыла. Склейка перекодирует звук в тот же AAC 32 кбит/с: проще, чем собирать
-`AVComposition`, а потеря качества на речи не слышна. Чтобы клик выделял строку, текст реплик в ленте больше не
-выделяется мышью; копирование идёт через выделенные строки (⌘C и контекстное меню).
+**Joining.** Files are named by utterance id, so a conversation can't be found in Finder. In the transcript, lines can be
+selected (click, ⇧/⌘-click, ⌘A), and "Save audio…" joins the sound of the selected ones (or of the whole day, from the
+toolbar with nothing selected) into one `.m4a` in time order, at a place the owner chooses, and shows it in Finder.
+Between phrases the real pause stays, up to 2 s: the rhythm of the conversation is heard, and an hour of silence is not
+saved. Lines without sound are skipped; echo is not included, because the transcript already hides it. Joining encodes to
+AAC again: simpler than `AVComposition`, and the loss is not audible in speech. So that a click selects a row, text in
+the transcript can no longer be selected with the mouse; copying works through selected rows (⌘C and the context menu).
 
-**Почему 48 кГц, а не звук распознавания.** Сначала сохранялись те же 16 кГц, по которым шло распознавание: AAC 32
-кбит/с, около 4 КБ/с. Владельцу звучало заметно грязнее, чем микрофон MacBook сам по себе: 16 кГц срезает всё выше
-8 кГц, и шипящие глохнут; битрейт там уже не помогает. Теперь захват параллельно отдаёт тот же звук в 48 кГц, а пока
-звук фраз сохраняется, роутер держит его последнюю минуту на каждый источник (`RecentAudio`, около 11 МБ памяти на
-источник). Распознанная фраза вырезается оттуда по времени начала и конца; если звука там уже нет (долгая очередь на
-распознавание), сохраняется 16 кГц, как раньше. Чтобы время фраз не уплывало от часов, по которым вырезается звук,
-конвейер привязывает время к каждому буферу, а не только считает сэмплы. Старые клипы остаются 16 кГц; склейка приводит
-всё к самой высокой частоте.
+**Why 48 kHz and not the sound used for recognition.** At first the same 16 kHz samples were saved (AAC 32 kbit/s, about
+4 KB/s). To the owner this sounded noticeably worse than the MacBook microphone itself: 16 kHz cuts everything above
+8 kHz, sibilants become dull, and a higher bitrate does not help. Now capture also delivers the same sound at 48 kHz, and
+while phrase audio is kept, the router holds its last minute per source (`RecentAudio`, about 11 MB of memory per source).
+A recognized phrase is cut from it by its start and end time; if that sound is already gone (a long recognition queue),
+16 kHz is saved as before. The pipeline ties time to every buffer instead of only counting samples, so phrase times don't
+drift from the clock the sound is cut by. Old clips stay at 16 kHz; joining brings everything to the highest rate.
 
-**Почему фразы, а не непрерывная запись.** Тишина и шум, которые VAD отбросил, слушать незачем. Непрерывная запись
-двух источников весь день занимает сотни мегабайт и хранит то, что владелец не просил распознавать, например фразы,
-отрезанные порогом громкости, или видео вне звонков (ADR-0015).
-
-**Проверено.** Фраза из динамиков сохранилась как AAC на 5.1 с, в ленте появилась кнопка ▶.
+**Why phrases and not a continuous recording.** There is no point in listening to silence and noise that VAD dropped. A
+continuous recording of two sources takes hundreds of megabytes a day and keeps what the owner did not ask to recognize,
+for example phrases below the loudness threshold or videos outside calls (ADR-0015).

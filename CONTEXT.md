@@ -1,79 +1,78 @@
 # Earshot
 
-Приложение в статус-баре macOS: слушает разговоры рядом с владельцем, локально превращает их в текст и отвечает
-на вопросы по этому тексту.
+A menu bar app for macOS that listens to conversations near its owner, turns them into text locally, and answers
+questions about that text.
 
-## Звук и текст
+## Sound and text
 
-**Источник**:
-Откуда пришёл звук: **Микрофон** (голос владельца и всё, что слышно в комнате) или **Система** (то, что Mac
-выводит в динамики/наушники, обычно собеседники в звонке).
-_Avoid_: канал, вход, поток
+**Source**:
+Where the sound came from: the **microphone** (the owner's voice and everything heard in the room) or the **system**
+(what the Mac plays, usually the other side of a call).
+_Avoid_: channel, input, stream
 
-**Фраза**:
-Непрерывный участок речи одного источника, выделенный VAD: от начала речи до паузы. Живёт только в памяти,
-пока не распознана.
-_Avoid_: сегмент, чанк, кусок
+**Phrase**:
+A continuous stretch of speech from one source, found by VAD: from the start of speech to a pause. It lives only in
+memory until it is recognized.
+_Avoid_: segment, chunk, piece
 
-**Реплика**:
-Распознанный текст одной фразы со временем начала и конца, источником и языком. Единица хранения и показа.
-_Avoid_: запись, строка, транскрипт, entry
+**Utterance**:
+The recognized text of one phrase with its start and end time, source and language. The unit of storage and display. The
+interface calls it a **line**.
+_Avoid_: record, entry, message
 
-**Лента**:
-Все реплики одного дня по порядку.
-_Avoid_: история, лог, транскрипция
+**Transcript**:
+All utterances of one day in order.
+_Avoid_: history, log, feed
 
-**Эхо**:
-Реплика микрофона, которая повторяет реплику системы, потому что микрофон услышал динамики. При чтении
-скрывается.
-_Avoid_: дубль
+**Echo**:
+A microphone utterance that repeats a system one because the microphone heard the speakers. Hidden on reading.
+_Avoid_: duplicate
 
-**Звонок**:
-Время, когда другое приложение держит микрофон открытым. Только тогда, если так настроено, распознаётся
-системный звук; видео и музыка без звонка в ленту не попадают.
+**Call**:
+The time while another app holds the microphone open. If the setting says so, system audio is recognized only then;
+videos and music outside a call stay out of the transcript.
 
-**Порог громкости**:
-Громкость речи во фразе микрофона, ниже которой фраза не распознаётся: далёкая тихая речь распознаётся
-неверно.
-_Avoid_: шумоподавление, гейт
+**Loudness threshold**:
+How loud the speech in a microphone phrase must be for it to be recognized: far, quiet speech is recognized wrongly.
+_Avoid_: noise suppression, gate
 
-**Голос**:
-Один человек, которого Earshot различает за день по звуку речи. Голоса из звонка получают метки «Собеседник 1,
-2…», люди рядом с владельцем «Рядом 1, 2…», сам владелец «Я», если записан **образец голоса**.
-_Avoid_: спикер, кластер, диаризация
+**Voice**:
+One person whom Earshot tells apart by sound during a day. Voices in a call are labelled "Speaker 1, 2…", people near the
+owner "Nearby 1, 2…", and the owner "Me", once a **voice sample** is recorded.
+_Avoid_: cluster, diarization
 
-**Имя говорящего**:
-Имя, которое голос получает за день: угаданное ассистентом по обращениям и представлениям или введённое
-владельцем. Введённое владельцем главнее.
+**Speaker name**:
+The name a voice gets for the day: guessed by the assistant from how people address and introduce each other, or typed by
+the owner. The typed one wins.
 
-## Модели
+## Models
 
-**Модель распознавания**:
-Локальная модель, которая превращает фразу в текст (Parakeet). Скачивается и хранится на Mac.
-_Avoid_: ASR, движок, голосовая модель
+**Speech model**:
+A local model that turns a phrase into text (Parakeet). Downloaded to and kept on the Mac.
+_Avoid_: ASR, engine, voice model
 
-**Ассистент**:
-Внешняя по отношению к Earshot LLM, которая отвечает на вопросы по репликам. Задаётся эндпоинтом и именем модели.
-_Avoid_: LLM-модель, чат, бот
+**Assistant**:
+The LLM, external to Earshot, that answers questions about utterances. Set by an endpoint and a model name.
+_Avoid_: LLM model, chat, bot
 
-**Эндпоинт**:
-Базовый URL OpenAI-совместимого сервера ассистента, например `http://localhost:11434/v1`.
-_Avoid_: сервер, API, хост
+**Endpoint**:
+The base URL of the assistant's OpenAI-compatible server, for example `http://localhost:11434/v1`.
+_Avoid_: server, API, host
 
-## Вопросы
+## Questions
 
-**Окно**:
-Интервал времени, по репликам которого отвечает ассистент: "последние 30 минут", "сегодня", "рабочий день".
-_Avoid_: период, диапазон, range
+**Time window**:
+The span of time whose utterances the assistant answers from: "last 30 minutes", "today", "workday". The interface calls
+it a **period**.
+_Avoid_: range, interval
 
-**Рабочий день**:
-Окно сегодняшнего дня между часами начала и конца работы из настроек.
+**Workday**:
+Today's time window between the start and end hours from settings.
 
-**Вопрос**:
-Текст, который владелец задаёт ассистенту про окно. Готовые вопросы ("саммари", "что важного") это
-**шаблоны**.
-_Avoid_: запрос, промпт
+**Question**:
+The text the owner asks the assistant about a time window. Ready questions ("Summary", "What matters") are **templates**.
+_Avoid_: request, prompt
 
-**Заметки**:
-Сжатый пересказ части реплик, который делает ассистент, когда окно не влезает в его контекст.
-_Avoid_: промежуточное саммари, chunk summary
+**Notes**:
+A condensed retelling of some utterances that the assistant writes when a time window does not fit into its context.
+_Avoid_: intermediate summary, chunk summary

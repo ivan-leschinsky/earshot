@@ -1,36 +1,35 @@
-# Ollama: родной API с размером контекста, а не OpenAI-совместимый
+# Ollama: its native API with a context size, not the OpenAI-compatible one
 
-Уточняет ADR-0008.
+Refines ADR-0008.
 
-**Вопрос.** На Mac с 48 ГБ памяти Ollama по умолчанию выделяет модели контекст 256K токенов (дефолт зависит
-от объёма видеопамяти: 4K, 32K или 256K). `qwen3:4b-instruct` при этом занимает 42 ГБ закреплённой
-(wired) памяти и держит её 5 минут после вопроса. Закреплённая память в macOS ограничена (~40 ГБ на этой
-машине), и `coreaudiod` не может закрепить даже 64 КБ под буфер: `mlock failed, errno 35`. В итоге запуск
-звука ломается во всей системе, и микрофон Earshot тоже не стартует (`'what'`, 2003329396). Через
-OpenAI-совместимый API Ollama размер контекста задать нельзя.
+**Question.** On a Mac with 48 GB of memory Ollama gives a model a context of 256K tokens by default (the default depends
+on video memory: 4K, 32K or 256K). `qwen3:4b-instruct` then takes 42 GB of wired memory and holds it for 5 minutes after
+a question. Wired memory is limited in macOS (~40 GB on this machine), and `coreaudiod` cannot wire even 64 KB for a
+buffer: `mlock failed, errno 35`. Sound then fails to start in the whole system, and so does Earshot's microphone
+(`'what'`, 2003329396). The OpenAI-compatible API of Ollama cannot set the context size.
 
-**Решение.** При разборе настроек Earshot проверяет `GET {сервер}/api/version`. Если это Ollama, вопросы
-идут в её родной `POST /api/chat` с `options.num_ctx`, равным настройке «Контекст модели» (по умолчанию 32K).
-Для остальных серверов всё как в ADR-0008. Список моделей по-прежнему берётся из `/v1/models`.
+**Decision.** When it reads its settings, Earshot checks `GET {server}/api/version`. If the server is Ollama, questions
+go to its native `POST /api/chat` with `options.num_ctx` equal to the "Model context" setting (32K by default). Other
+servers work as in ADR-0008. The list of models still comes from `/v1/models`.
 
-**Проверено.** С `num_ctx` 8192 та же модель занимает 3.9 ГБ и целиком идёт на GPU (было 42 ГБ, 10/90
-CPU/GPU), закреплённая память упала с 39 до 8 ГБ, микрофон стартует 5 из 5 раз подряд.
+**Verified.** With `num_ctx` 8192 the same model takes 3.9 GB and runs fully on the GPU (it was 42 GB, 10/90 CPU/GPU),
+wired memory fell from 39 to 8 GB, and the microphone starts 5 times out of 5.
 
-**Отклонено.**
-- *Попросить владельца выставить `OLLAMA_CONTEXT_LENGTH` или ползунок в настройках Ollama.* Нужно помнить,
-  а забытая настройка ломает звук всему Mac. Как дополнительная мера это по-прежнему разумно.
-- *Создавать свою модель через Modelfile с `num_ctx`.* Лишняя сущность в Ollama владельца.
+**Rejected.**
+- *Asking the owner to set `OLLAMA_CONTEXT_LENGTH` or the slider in Ollama's settings.* It has to be remembered, and a
+  forgotten setting breaks sound for the whole Mac. It is still sensible as an extra measure.
+- *Creating our own model through a Modelfile with `num_ctx`.* One more thing in the owner's Ollama.
 
-**Следствие.** Сбой старта захвата Earshot всё равно переживает: упавший источник перезапускается через
-2, 4, 8 … 64 с, работающий не трогается.
+**Consequence.** Earshot also survives a failed start of capture: the failed source is retried after 2, 4, 8 … 64 s, and
+the working one is left alone.
 
-**Замер размера контекста** (qwen3:4b-instruct, подсказка на ~70% контекста, M-серия 48 ГБ):
+**Context size measured** (qwen3:4b-instruct, a prompt of ~70% of the context, M-series with 48 GB):
 
-| Контекст | Память модели | Закреплено в системе | Ответ целиком | Генерация |
+| Context | Model memory | Wired in the system | Full answer | Generation |
 |---|---|---|---|---|
-| 8K | 3.9 ГБ | 8.2 ГБ | 5.5 с (5.6K токенов) | 98 ток/с |
-| 16K | 5.1 ГБ | 10.5 ГБ | 13 с (10.9K) | 84 ток/с |
-| 32K | 7.5 ГБ | 11.7 ГБ | 39 с (21.7K) | 68 ток/с |
-| 64K | 12 ГБ | 18.8 ГБ | 75 с (29.4K) | 30 ток/с |
+| 8K | 3.9 GB | 8.2 GB | 5.5 s (5.6K tokens) | 98 tok/s |
+| 16K | 5.1 GB | 10.5 GB | 13 s (10.9K) | 84 tok/s |
+| 32K | 7.5 GB | 11.7 GB | 39 s (21.7K) | 68 tok/s |
+| 64K | 12 GB | 18.8 GB | 75 s (29.4K) | 30 tok/s |
 
-По умолчанию 32K: 30 минут разговора (~14K токенов) помещаются в один запрос, а память далеко от лимита.
+The default is 32K: 30 minutes of talk (~14K tokens) fit in one request, and memory is far from the limit.

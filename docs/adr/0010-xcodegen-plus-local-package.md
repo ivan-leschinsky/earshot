@@ -1,9 +1,9 @@
-# Структура проекта: XcodeGen + локальный пакет EarshotKit + CLI
+# Project layout: XcodeGen, the local package EarshotKit, and a CLI
 
-**Решение.** Вся логика в SwiftPM-пакете `EarshotKit` (тесты `swift test`, без хост-приложения). Приложение
-`Earshot` содержит только SwiftUI и связку. `earshot-cli` из того же пакета прогоняет файлы через тот же конвейер
-и задаёт вопросы LLM, без разрешений TCC и без UI. Xcode-проект генерируется XcodeGen из `project.yml`,
-`.xcodeproj` в git не лежит.
+**Decision.** All logic is in the SwiftPM package `EarshotKit` (tests run with `swift test`, no host app). The app
+`Earshot` has only SwiftUI and the wiring. `earshot-cli`, from the same package, runs files through the same pipeline
+and asks the assistant, without TCC permissions and without UI. XcodeGen generates the Xcode project from `project.yml`;
+`.xcodeproj` is not in git.
 
-**Почему.** Тесты, которым нужно хост-приложение, запускали бы сам Earshot с запросом доступа к микрофону.
-Сгенерированный `.xcodeproj` в git даёт нечитаемые конфликты, а `project.yml` в 50 строк читается целиком.
+**Why.** Tests that need a host app would launch Earshot itself and ask for the microphone. A generated `.xcodeproj` in
+git gives unreadable conflicts, while a 50-line `project.yml` can be read in full.

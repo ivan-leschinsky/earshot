@@ -1,23 +1,21 @@
-# Статус разрешения на системный звук: приватный TCC-вызов
+# The status of the system audio permission: a private TCC call
 
-**Вопрос.** Владелец хочет сразу видеть, дано ли приложению разрешение на микрофон и на запись системного
-звука, и одной кнопкой его запросить. Для микрофона есть `AVCaptureDevice.authorizationStatus`. Для «Записи
-системного звука» публичного API нет: без разрешения process tap молча отдаёт тишину (ADR-0004).
+**Question.** The owner wants to see at once whether the app may use the microphone and record system audio, and to ask
+for it with one button. The microphone has `AVCaptureDevice.authorizationStatus`. System audio recording has no public
+API: without the permission the process tap silently delivers silence (ADR-0004).
 
-**Решение.** Статус и запрос системного звука идут через приватные функции `TCCAccessPreflight` и
-`TCCAccessRequest` из `TCC.framework` (сервис `kTCCServiceAudioCapture`). Их ищем через `dlopen`/`dlsym`
-при каждом вызове. Если функций нет (их убрали в новой macOS), статус показывается как «Не удалось
-проверить», а tap просто пробует записывать, как раньше.
+**Decision.** The status and the request go through the private functions `TCCAccessPreflight` and `TCCAccessRequest` of
+`TCC.framework` (service `kTCCServiceAudioCapture`). They are looked up with `dlopen`/`dlsym` on every call. If they are
+gone in a new macOS, the status reads "Could not check" and the tap simply tries to record, as before.
 
-Разрешения видны в «Настройки → Основные → Разрешения». Если владелец ещё не отвечал, кнопка «Запросить»
-показывает системный запрос, если отказал, кнопка открывает нужную панель System Settings. Пока раздел на
-экране, статус перечитывается раз в 2 секунды: доступ могут выдать в System Settings в любой момент, и тогда
-Earshot сам перезапускает заблокированный источник.
+Permissions are in Settings → General → Permissions. If the owner was never asked, "Ask for access" shows the system
+prompt; if they refused, the button opens the right pane of System Settings. While the section is on screen the status is
+read every 2 seconds: access can be given in System Settings at any moment, and Earshot then restarts the blocked source.
 
-**Почему так можно.** Приложение не идёт в App Store (ADR-0011), а без статуса единственный признак отказа —
-индикатор уровня, который стоит на нуле. Тот же приём используют известные утилиты для process tap
-(пример Apple AudioCap от insidegui).
+**Why this is acceptable.** The app does not go to the App Store (ADR-0011), and without the status the only sign of a
+refusal is a level meter at zero. Known process tap tools do the same (for example insidegui's AudioCap).
 
-**Отклонено.**
-- *Определять отказ по тишине в tap.* Тишина бывает и с разрешением: в звонке все молчат, звук на паузе.
-- *Только кнопка «Открыть настройки».* Работает, но не отвечает на вопрос «дано ли уже».
+**Rejected.**
+- *Telling a refusal by silence in the tap.* Silence happens with the permission too: everyone is quiet, or the sound is
+  paused.
+- *Only an "Open settings" button.* It works, but does not answer "is it already allowed?".

@@ -1,15 +1,14 @@
-# Расшифровки: JSONL-файл на каждый день
+# Transcripts: one JSONL file per day
 
-**Вопрос.** Где и в каком виде хранить текст?
+**Question.** Where and how to store the text?
 
-**Решение.** `~/Library/Application Support/Earshot/Transcripts/YYYY-MM-DD.jsonl`, по реплике на строку:
-`{"id","start","end","source":"mic|system","lang","text"}`. Запрос "последние 30 минут" читает один-два файла,
-"удалить за последние 5 минут" переписывает один файл. Срок хранения (по умолчанию 30 дней) чистит старые файлы
-при запуске и раз в сутки.
+**Decision.** `~/Library/Application Support/Earshot/Transcripts/YYYY-MM-DD.jsonl`, one utterance per line:
+`{"id","start","end","source":"mic|system","lang","speaker","text"}`. "The last 30 minutes" reads one or two files;
+"forget the last 5 minutes" rewrites one file. The retention period (30 days by default) removes old files at launch and
+once a day.
 
-**Почему не SQLite/SwiftData/Core Data.** Объём маленький (рабочий день разговоров это сотни КБ текста), запросы
-только по времени. Файлы видно глазами, их легко удалить, отдать в другую программу или забэкапить, и не нужно
-думать о миграциях схемы.
+**Why not SQLite/SwiftData/Core Data.** The volume is small (a workday of talk is hundreds of KB) and every query is by
+time. Files can be read, deleted, backed up or given to another program, and there are no schema migrations.
 
-**Шифрование.** Отдельно не шифруем: данные лежат в домашней папке, на диске с FileVault. Если понадобится,
-можно добавить шифрование файлов ключом из Keychain, формат строк от этого не меняется.
+**Encryption.** None of our own: the data is in the home folder, on a disk with FileVault. If it is ever needed, files
+can be encrypted with a key from the Keychain without changing the line format.

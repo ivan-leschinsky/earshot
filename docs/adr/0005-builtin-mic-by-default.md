@@ -1,11 +1,10 @@
-# По умолчанию слушаем встроенный микрофон, а не системный по умолчанию
+# Listen to the built-in microphone by default, not to the system's default input
 
-**Вопрос.** Какой микрофон слушать, если устройство ввода по умолчанию часто AirPods?
+**Question.** Which microphone to listen to when the default input is often AirPods?
 
-**Решение.** По умолчанию встроенный микрофон Mac (если есть), в настройках можно выбрать любой вход или
-"системный по умолчанию".
+**Decision.** The Mac's built-in microphone if it has one. Settings offer any input or "Same as the system".
 
-**Почему.** Bluetooth-наушники, у которых кто-то держит открытым микрофон, переходят в режим гарнитуры (HFP):
-звук в них падает до телефонного качества для всей системы. Приложение, которое слушает всегда, превратило бы
-музыку и звонки в AirPods в "телефон" на весь день. Встроенный микрофон хорошо слышит голос владельца
-у ноутбука, а собеседников мы и так берём из системного звука (ADR-0004).
+**Why.** Bluetooth headphones switch to headset mode (HFP) while anyone holds their microphone open: their sound drops
+to telephone quality for the whole system. An app that always listens would turn music and calls in AirPods into a
+telephone all day. The built-in microphone hears its owner at the laptop well, and the other side of a call comes from
+system audio anyway (ADR-0004).

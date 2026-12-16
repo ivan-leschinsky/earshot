@@ -1,14 +1,12 @@
-# Длинный день не влезает в контекст: map-reduce по бюджету
+# A long day does not fit into the context: map-reduce over a budget
 
-**Вопрос.** Восемь часов разговоров это десятки тысяч слов, а локальные модели часто работают с контекстом
-4-8k токенов. Что делать, если текст окна не влезает?
+**Question.** Eight hours of talk are tens of thousands of words, and local models often run with a context of 4-32K
+tokens. What to do when the text of a period does not fit?
 
-**Решение.** В настройках "контекст модели, токенов" (по умолчанию 8192). Бюджет на текст = 2.5 символа на токен,
-минус запас на ответ. Если реплики окна влезают, они уходят одним сообщением. Если нет, текст режется на куски
-по бюджету (по границам реплик), каждый кусок сжимается отдельным запросом в заметки (факты, решения, задачи,
-имена, время), и вопрос задаётся уже по заметкам. Если и заметки не влезают, шаг повторяется.
+**Decision.** Settings have the model's context in tokens (32K by default since ADR-0013). The budget for text is 2.5
+characters per token minus a reserve for the answer. If the utterances fit, they go in one message. If not, the text is
+cut into parts at utterance boundaries, each part is condensed into notes with its own request (facts, decisions, tasks,
+names, times), and the question is answered from the notes. If the notes don't fit either, the step repeats.
 
-**Почему.** Ollama через OpenAI-совместимый API молча обрезает всё, что не влезло в `num_ctx`, и модель отвечает
-по последним минутам вместо дня. Лучше медленнее, но по всему дню.
-
-**Совет в README.** Для Ollama выставить Context Length в его настройках равным значению в Earshot.
+**Why.** Through its OpenAI-compatible API Ollama silently cuts everything beyond `num_ctx`, and the model answers about
+the last minutes instead of the day. Slower is better when it covers the whole day.

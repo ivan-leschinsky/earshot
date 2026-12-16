@@ -1,16 +1,16 @@
-# Системный звук: Core Audio process tap
+# System audio: a Core Audio process tap
 
-**Вопрос.** Как слышать собеседников в звонке (Zoom, Meet в браузере, Telegram), то есть звук, который Mac
-выводит в динамики или наушники?
+**Question.** How to hear the other side of a call (Zoom, Meet in a browser, Telegram), that is, the sound the Mac
+sends to its speakers or headphones?
 
-**Решение.** Глобальный process tap Core Audio (`CATapDescription(stereoGlobalTapButExcludeProcesses:)`, macOS
-14.2+), приватное aggregate device с этим tap и IOProc на своей очереди. Разрешение отдельное: "Запись только
-системного звука" (`NSAudioCaptureUsageDescription`).
+**Decision.** A global Core Audio process tap (`CATapDescription(stereoGlobalTapButExcludeProcesses:)`, macOS 14.2+), a
+private aggregate device with this tap, and an IOProc on its own queue. It has its own permission, "System Audio
+Recording Only" (`NSAudioCaptureUsageDescription`).
 
-**Отклонено.**
-- *ScreenCaptureKit с `capturesAudio`.* Требует разрешение "Запись экрана", что выглядит как слежка за экраном,
-  и шире, чем нужно.
-- *Виртуальный драйвер (BlackHole и т.п.).* Ставить kext/драйвер и перенастраивать вывод ради этого нельзя.
+**Rejected.**
+- *ScreenCaptureKit with `capturesAudio`.* Needs the "Screen Recording" permission, which is wider than necessary and
+  looks like watching the screen.
+- *A virtual driver (BlackHole and the like).* Installing a driver and rerouting the output is too much to ask.
 
-**Следствие.** Публичного API для проверки статуса этого разрешения нет: без него tap молча отдаёт тишину.
-Статус читаем приватным TCC-вызовом, см. ADR-0012.
+**Consequence.** No public API tells whether this permission is granted: without it the tap silently delivers silence.
+The status comes from a private TCC call, see ADR-0012.

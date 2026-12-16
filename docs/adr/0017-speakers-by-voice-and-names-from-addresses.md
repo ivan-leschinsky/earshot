@@ -1,29 +1,29 @@
-# Кто говорит: голос по эмбеддингу, имя по обращениям
+# Who speaks: the voice by its embedding, the name by how people are addressed
 
-**Вопрос.** «Собеседник» в ленте один на всех. Как различить людей в звонке и подписать их именами?
+**Question.** One "Speaker" label stands for everyone in a call. How to tell the people apart and name them?
 
-**Решение.**
-- **Голос.** Для каждой фразы Earshot считает эмбеддинг голоса (WeSpeaker из FluidAudio, 13 МБ, на CPU 37 мс
-  на фразу, около 70 МБ памяти) и относит его к ближайшему голосу дня (`SpeakerManager`, косинусное расстояние
-  меньше 0.4, настраивается «Похожестью голосов»). Новый голос заводится только по фразе от 2 секунд: на коротких
-  сходство своего же голоса падает до 0.55–0.68 и смешивается с чужими. Голоса из звонка получают метки
-  «Собеседник 1, 2…». Микрофон различается, только когда владелец записал образец голоса (8 секунд в настройках):
-  тогда его голос «Я», остальные рядом «Рядом 1, 2…». Без образца микрофон, как раньше, целиком «Я». Голоса дня
-  хранятся в `Speakers/ГГГГ-ММ-ДД-<источник>.json`, чтобы метки переживали перезапуск.
-- **Имя.** Настройка «Определять имена говорящих автоматически». После 6 новых подписанных фраз (не чаще раза
-  в 3 минуты) ассистент получает последние реплики и только **извлекает** из каждой строки, к кому обращаются
-  по имени и как говорящий представился. Кто есть кто, решает код: представление даёт +5, обращение даёт +2
-  следующему ответившему голосу и +1 второму, тот, кто сам произнёс имя в обращении, так не зовётся, имена
-  владельца не достаются никому, оставшееся имя с единственным подходящим голосом достаётся ему. Имя, введённое
-  владельцем, ассистент не меняет.
+**Decision.**
+- **Voice.** For every phrase Earshot computes a voice embedding (WeSpeaker from FluidAudio, 13 MB, 37 ms per phrase on
+  the CPU, about 70 MB of memory) and assigns it to the nearest voice of the day (`SpeakerManager`, cosine distance below
+  0.4, adjustable as "Voice similarity"). A new voice is created only from a phrase of 2 seconds or more: on short ones
+  the similarity of a voice with itself drops to 0.55-0.68 and mixes with others. Voices in a call are labelled
+  "Speaker 1, 2…". The microphone is told apart only after the owner records a voice sample (8 seconds, in settings):
+  their voice is then "Me" and the others nearby are "Nearby 1, 2…". Without a sample the whole microphone is "Me". The
+  day's voices are in `Speakers/YYYY-MM-DD-<source>.json`, so the labels survive a restart.
+- **Name.** The setting "Guess speakers' names automatically". After 6 new labelled phrases (at most once in 3 minutes)
+  the assistant gets the latest lines and only **extracts** from each one who is addressed by name and how the speaker
+  introduces themselves. Code decides who is who: an introduction gives +5; an address gives +2 to the next voice that
+  answers and +1 to the second; whoever says a name in an address does not have that name; the owner's names go to no one
+  else; a name left over with a single suitable voice goes to it. The assistant never changes a name the owner typed.
+- **Deletion.** A voiceprint identifies a person, so the files in `Speakers/` are deleted with the text: with the day, with
+  "delete all", and by the retention period.
 
-**Почему извлечение, а не «скажи, кто есть кто».** qwen3:4b на прямой вопрос стабильно путал адресата
-с говорящим: «Hi Samantha» от Дэниела превращалось в «Дэниел = Samantha» пять раз из пяти. С извлечением
-и выводом в коде тот же диалог разобран верно три раза из трёх.
+**Why extraction and not "tell me who is who".** Asked directly, qwen3:4b steadily mixed up the addressee and the speaker:
+"Hi Samantha" said by Daniel became "Daniel = Samantha" five times out of five. With extraction and inference in code the
+same dialogue was right three times out of three.
 
-**Проверено.** Три голоса `say` в звонке: метки 1/2/3 без ошибок, имена Samantha, Daniel, Марина угаданы.
-Модель FluidAudio 0.18.3 игнорирует `assignSpeaker(newName:)`, поэтому новые голоса переименовываются после
-создания.
+**Verified.** Three `say` voices in a call: labels 1/2/3 without mistakes, the names Samantha, Daniel and Marina guessed.
+FluidAudio 0.18.3 ignores `assignSpeaker(newName:)`, so new voices are renamed after they are created.
 
-**Ограничения.** Синтетические голоса чище живой речи, порог может потребовать подстройки. Эмбеддинг берёт
-первые 10 секунд фразы.
+**Limitations.** Synthetic voices are cleaner than live speech, so the threshold may need adjusting. The embedding uses
+the first 10 seconds of a phrase. "Forget the last N minutes" leaves the voices of the day; they go with the day.

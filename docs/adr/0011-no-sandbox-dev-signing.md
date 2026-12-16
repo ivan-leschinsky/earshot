@@ -1,9 +1,9 @@
-# Без App Sandbox, Hardened Runtime, подпись Apple Development
+# No App Sandbox, Hardened Runtime, a constant signature
 
-**Решение.** Приложение не в песочнице, с Hardened Runtime и entitlement `com.apple.security.device.audio-input`.
-Подписывается сертификатом "Apple Development" из связки ключей.
+**Decision.** The app is not sandboxed. It has the Hardened Runtime and the entitlement
+`com.apple.security.device.audio-input`. A local build is signed ad-hoc unless you name a certificate (`Local.mk`);
+releases are signed with one self-signed certificate (ADR-0019).
 
-**Почему.** Распространение не через App Store. Process tap с aggregate device в песочнице официально не описан,
-а отладка TCC внутри контейнера отнимает время без пользы для единственного пользователя. Подпись постоянным
-сертификатом (а не ad-hoc) нужна, чтобы macOS не спрашивала разрешения на микрофон заново после каждой сборки:
-TCC привязывает разрешение к designated requirement подписи.
+**Why.** The app is not distributed through the App Store. A process tap with an aggregate device in the sandbox is not
+officially documented. macOS ties a permission to the signature's designated requirement: an ad-hoc signature changes
+with every build, so macOS asks for the microphone again each time, while a certificate keeps the permission.

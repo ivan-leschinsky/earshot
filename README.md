@@ -1,94 +1,104 @@
+<img src="docs/overview/img/icon.png" width="96" alt="">
+
 # Earshot
 
-Приложение в статус-баре macOS. Всё время слушает микрофон и системный звук (собеседников в звонках), локально
-превращает речь на русском и английском в текст и отвечает на вопросы по этому тексту: «что было важного за
-последние 30 минут», «саммари рабочего дня», «какие задачи прозвучали».
+A menu bar app for macOS. It listens to your microphone and to the other side of your calls, turns Russian and English
+speech into text on your Mac, and answers questions about it: "what mattered in the last 30 minutes", "summary of my
+workday", "which tasks came up".
 
-- **Локально.** Распознавание идёт на Neural Engine (Parakeet TDT v3 через FluidAudio). Звук не пишется на диск,
-  сохраняется только текст. В сеть уходит только скачивание моделей с HuggingFace и вопрос к ассистенту на
-  эндпоинт, который вы выбрали. По умолчанию это Ollama на этом же Mac.
-- **Легко для системы.** Модель распознавания включается только на участках с речью (Silero VAD). В работе
-  около 90 МБ памяти; 36 секунд разговора распознаются примерно за 0.3 секунды.
-- **Ассистент на ваш выбор.** Подойдёт любой OpenAI-совместимый сервер: Ollama, LM Studio, llama.cpp, vLLM,
-  OpenRouter, OpenAI. Если окно длинное, ассистент сначала сжимает его частями в заметки (map-reduce).
+**[Download and install: earshot.vano.dev](https://earshot.vano.dev)** · [По-русски](README.ru.md)
 
-- **Кто говорит.** Разные голоса в звонке получают метки «Собеседник 1, 2…», а ассистент подписывает их
-  именами по тому, как люди обращаются друг к другу. С образцом вашего голоса различаются и люди рядом.
-- **Только звонки и только громкая речь.** Системный звук по умолчанию распознаётся только во время звонка
-  (когда другое приложение держит микрофон), тихие далёкие фразы микрофона отбрасываются по порогу громкости.
-- **Саммари в конце рабочего дня** приходит уведомлением.
-- **Звук фраз** можно хранить 1, 7 или 30 дней, слушать из ленты и склеить выделенные реплики в один `.m4a`
-  (по умолчанию выключено).
+![The transcript of a day](docs/overview/img/feed.png)
 
-## Установка
+- **Local.** Speech is recognized on the Neural Engine (Parakeet TDT v3 through FluidAudio). Sound never leaves the Mac,
+  and by default it is not saved: only text goes to disk. The network is used to download models from Hugging Face, to
+  check for updates, and to reach the assistant at the endpoint you choose. By default that is Ollama on the same Mac.
+- **Light.** The speech model runs only on stretches with speech (Silero VAD). Earshot takes about 120 MB of memory, and
+  36 seconds of talk are recognized in about 0.3 seconds.
+- **Your choice of assistant.** Any OpenAI-compatible server: Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, OpenAI. If
+  a period is too long for the model, it is condensed into notes first.
+- **Who said it.** Voices in a call are labelled "Speaker 1, 2…", and the assistant names them by how people address each
+  other. With a sample of your voice, people near you are told apart too.
+- **Calls only, and only clear speech.** System audio is transcribed only during a call (while another app holds the
+  microphone). Quiet, far speech is dropped by a loudness threshold.
+- **A summary at the end of the workday** comes as a notification.
+- **The audio of phrases** can be kept for 1, 7 or 30 days, played from the transcript, and joined into one `.m4a`. Off by
+  default.
 
-Нужны macOS 15+, Apple Silicon, Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) и сертификат
-«Apple Development» в связке ключей (без него macOS будет заново спрашивать разрешения после каждой сборки).
+Other people can end up in your transcript. Tell them, and check the rules on recording conversations where you live.
 
-```sh
-make install     # собрать Release и положить в /Applications
-make run         # то же и запустить
-```
+## Install
 
-При первом запуске Earshot попросит доступ к микрофону и к записи системного звука и скачает модель
-распознавания (~470 МБ, прогресс видно в меню). Дано ли разрешение, видно в «Настройки → Основные →
-Разрешения»: там же кнопка, которая запрашивает доступ или открывает нужную панель System Settings. Запуск при
-входе в систему включается там же. Повторный запуск Earshot (из Finder или Spotlight) открывает главное окно.
+You need macOS 15 or later and Apple silicon. [earshot.vano.dev](https://earshot.vano.dev) has the download and the steps.
+Earshot is not notarized by Apple, so the first launch needs one confirmation in System Settings. After that it updates
+itself.
 
-Для ассистента по умолчанию нужна [Ollama](https://ollama.com) с любой моделью, например:
+On first launch Earshot asks for the microphone and system audio recording and downloads the speech model (~470 MB, the
+menu shows the progress). Settings → General → Permissions shows what is allowed. Opening Earshot again from Finder or
+Spotlight shows the main window.
+
+The default assistant needs [Ollama](https://ollama.com) with any model, for example:
 
 ```sh
 ollama pull qwen3:4b-instruct
 ```
 
-С Ollama Earshot сам задаёт размер контекста модели из настройки «Контекст модели» (по умолчанию 32K). Без
-этого Ollama на Mac с 48 ГБ и больше берёт 256K контекста, занимает ~40 ГБ закреплённой памяти и ломает
-запуск звука во всей системе (ADR-0013).
+Earshot sets the context size in Ollama from its own "Model context" setting (32K by default). Without this, Ollama on a
+Mac with 48 GB or more takes a 256K context and ~40 GB of wired memory, which breaks sound in the whole system
+([ADR-0013](docs/adr/0013-ollama-native-api-with-num-ctx.md)).
 
-## Как пользоваться
+## Use
 
-- **Меню в статус-баре.** Что сейчас слушается, что делает модель ассистента (имена говорящих, ответ, саммари;
-  с секундомером), уровни микрофона и системного звука, последние реплики, пауза,
-  быстрые вопросы «Что важного за 30 минут?» и «Саммари рабочего дня».
-- **Окно «Спросить».** Выберите окно (последние 30 минут, час, 3 часа, сегодня, рабочий день, вчера) и задайте
-  вопрос или нажмите готовый шаблон. Ответ приходит потоком; готовый ответ можно скопировать или отправить
-  через «Поделиться» (Заметки, Сообщения, почта, AirDrop).
-- **Лента.** Реплики по дням, поиск, копирование и «Поделиться» всех реплик дня (с учётом поиска), удаление реплики, «Забыть последние 5/30 минут», удаление дня.
-- **Настройки.** Источники и устройство микрофона, модели распознавания (скачать, удалить, выбрать, размер на
-  диске), язык, порог речи, пауза конца фразы, фильтр эха, эндпоинт/ключ/модель ассистента, размер контекста,
-  срок хранения реплик.
+- **Menu.** What is being listened to, levels of both sources, the latest lines, pause, and quick questions.
+- **Ask.** Choose a period (the last 30 minutes, an hour, 3 hours, today, the workday, yesterday) and ask, or press a
+  ready question. The answer can be copied or shared.
+- **Transcript.** Lines by day, search, copy, share, delete, "forget the last 5/30 minutes".
+- **Settings.** Language, sources, speech models, thresholds, speakers, the assistant, and how long data is kept.
 
-## CLI
+## Build from source
 
-`earshot-cli` работает на том же коде без UI и разрешений, удобно для проверки:
+Xcode 16+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```sh
+make test        # tests of the core
+make install     # build Release and put it into /Applications
+make run         # the same, then launch it
+```
+
+Without an Apple certificate the build is signed ad-hoc, and macOS asks for the permissions again after every build. A
+free "Apple Development" certificate avoids that: put it into `Local.mk`, as the [Makefile](Makefile) describes.
+
+`earshot-cli` is the same code without UI and permissions:
 
 ```sh
 make cli
 EarshotKit/.build/release/earshot-cli models
 EarshotKit/.build/release/earshot-cli transcribe [--store] meeting.wav
-EarshotKit/.build/release/earshot-cli ask --window 30m "Какие задачи и сроки прозвучали?"
+EarshotKit/.build/release/earshot-cli ask --window 30m "Which tasks and deadlines came up?"
 ```
 
-## Где что лежит
+## Where things are
 
-| Что | Где |
+| What | Where |
 |---|---|
-| Модели распознавания | `~/Library/Application Support/Earshot/Models/` |
-| Реплики (JSONL, файл на день) | `~/Library/Application Support/Earshot/Transcripts/` |
-| Настройки | `defaults read one.vano.Earshot` |
-| API-ключ ассистента | Keychain, сервис `one.vano.Earshot` |
+| Speech models | `~/Library/Application Support/Earshot/Models/` |
+| Transcripts (JSONL, a file per day) | `~/Library/Application Support/Earshot/Transcripts/` |
+| Voices and names of the day | `~/Library/Application Support/Earshot/Speakers/` |
+| Audio of phrases, if kept | `~/Library/Application Support/Earshot/Audio/` |
+| Settings | `defaults read one.vano.Earshot` |
+| The assistant's API key | Keychain, service `one.vano.Earshot` |
 
-## Устройство
+In the repository, `EarshotKit/` is a Swift package with all the logic and `Earshot/` is a thin SwiftUI app.
+[How it works](docs/overview/index.html) has a diagram, screenshots and measured costs (open it in a browser). Decisions
+and their reasons are in [docs/adr](docs/adr/), the vocabulary is in [CONTEXT.md](CONTEXT.md).
 
-- `EarshotKit/`: SwiftPM-пакет со всей логикой. Захват звука (`Capture/`), VAD-сегментатор, распознавание,
-  хранилище, фильтр эха, окна времени, LLM-клиент и ассистент (`Assistant/`). Тесты: `make test`.
-- `Earshot/`: тонкое SwiftUI-приложение. `AppModel` (захват → конвейер → хранилище, вопросы, модели),
-  меню, главное окно, настройки.
-- `project.yml`: проект Xcode генерирует XcodeGen (`make project`).
-- `scripts/make-icon.swift`: процедурная иконка (`make icon`).
+## Release
 
-Как всё устроено, со скриншотами и затратами памяти и ИИ: [`docs/overview/index.html`](docs/overview/index.html)
-(открывается в браузере, скриншоты на вымышленных данных из `scripts/make-demo-data.py`).
+`git tag -a v0.2.0` with the release notes in the body of the message, then `git push --tags`. GitHub Actions builds,
+signs and publishes it; installed copies offer the update within a day
+([ADR-0019](docs/adr/0019-updates-without-an-apple-account.md)).
 
-Решения и почему они такие: [`docs/adr/`](docs/adr/). Словарь предметной области: [`CONTEXT.md`](CONTEXT.md).
-План работ: [`docs/plan.md`](docs/plan.md).
+## License
+
+[MIT](LICENSE). Earshot uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) and
+[Sparkle](https://sparkle-project.org) (MIT). Speech models are downloaded separately and have their own licenses.

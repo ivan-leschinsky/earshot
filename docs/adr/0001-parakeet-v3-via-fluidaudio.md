@@ -1,29 +1,27 @@
-# Распознавание речи: Parakeet TDT v3 через FluidAudio
+# Speech recognition: Parakeet TDT v3 through FluidAudio
 
-**Вопрос.** Какой локальный движок превращает речь в текст, если язык русский или английский, работает он
-постоянно в фоне и не должен заметно грузить Mac?
+**Question.** Which local engine turns speech into text when the language is Russian or English, it runs in the
+background all day, and it must not load the Mac noticeably?
 
-**Решение.** Parakeet TDT 0.6B v3 (NVIDIA, 25 европейских языков, включая ru и en) в сборке CoreML от
-FluidAudio. Модель работает на Neural Engine, язык определяет сама, знаки препинания и регистр ставит сама.
+**Decision.** Parakeet TDT 0.6B v3 (NVIDIA, 25 European languages, ru and en among them) in FluidAudio's CoreML build.
+The model runs on the Neural Engine, detects the language, and writes punctuation and case by itself.
 
-**Почему.** Замеры на этом Mac (M4 Max, фраза 9 с, `say -v Milena` и `say -v Samantha`):
+**Why.** Measured on an M4 Max (a 9 s phrase, `say -v Milena` and `say -v Samantha`):
 
-| Модель | Первая загрузка | Повторная | Память процесса | 9 с речи | Качество ru |
+| Model | First load | Next loads | Process memory | 9 s of speech | Russian quality |
 |---|---|---|---|---|---|
-| Parakeet v3 | 32 с (скачивание 470 МБ + компиляция) | 0.09 с | 87 МБ | 0.08 с | без ошибок |
-| Parakeet Ultra | 29 с (613 МБ) | 0.10 с | 87 МБ | 0.08 с | без ошибок |
-| Parakeet Redux | 439 с (213 МБ) | 12 с | 2.6 ГБ | 0.11 с | без ошибок |
+| Parakeet v3 | 32 s (470 MB download + compilation) | 0.09 s | 87 MB | 0.08 s | no mistakes |
+| Parakeet Ultra | 29 s (613 MB) | 0.10 s | 87 MB | 0.08 s | no mistakes |
+| Parakeet Redux | 439 s (213 MB) | 12 s | 2.6 GB | 0.11 s | no mistakes |
 
-Redux не компилируется под ANE (`ANECCompile() FAILED`) и уходит на CPU/GPU, поэтому он тяжелее, хоть и меньше
-на диске. Тот же пакет даёт Silero VAD (см. ADR-0003), то есть одна зависимость закрывает и VAD, и ASR.
+Redux does not compile for the Neural Engine (`ANECCompile() FAILED`) and falls back to CPU/GPU, so it is heavier
+although smaller on disk. The same package brings Silero VAD (ADR-0003): one dependency covers both VAD and ASR.
 
-**Отклонено.**
-- *Apple SpeechTranscriber (macOS 26).* `supportedLocales` на этом Mac: de, en, es, fr, it, ja, ko, pt, zh.
-  Русского нет.
-- *SFSpeechRecognizer.* Старый API, лимиты на длину запроса, офлайн-качество для ru слабое.
-- *WhisperKit / whisper.cpp.* Рабочие варианты, но при сравнимом качестве на ru нужны модели small/turbo
-  (0.5-1.6 ГБ, медленнее на порядок), а на тишине Whisper известен галлюцинациями вроде
-  "Субтитры сделал DimaTorzok". Пришлось бы чинить фильтрами.
-- *Два движка сразу.* Удвоение зависимостей и кода ради выбора, который замеры уже сделали.
+**Rejected.**
+- *Apple SpeechTranscriber (macOS 26).* Its `supportedLocales` here are de, en, es, fr, it, ja, ko, pt, zh. No Russian.
+- *SFSpeechRecognizer.* An old API with limits on request length and weak offline quality for Russian.
+- *WhisperKit / whisper.cpp.* They work, but comparable Russian quality needs the small or turbo models (0.5-1.6 GB,
+  ten times slower), and on silence Whisper is known to hallucinate subtitle credits, which would need filters.
+- *Two engines at once.* Twice the dependencies and code for a choice the measurements already made.
 
-**Следствие.** Только Apple Silicon (ANE). Минимальная macOS 15 (требование Redux и FluidAudio).
+**Consequence.** Apple silicon only. macOS 15 at least (required by Redux and FluidAudio).

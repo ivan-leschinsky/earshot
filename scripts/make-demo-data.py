@@ -6,8 +6,9 @@
 Then run a Debug build with EARSHOT_DATA pointing there (models stay shared), for example:
 
     open --env "EARSHOT_DATA=$HOME/Library/Application Support/Earshot-Demo" --env EARSHOT_OPEN=main \\
-         --env EARSHOT_PAGE=feed build/Build/Products/Debug/Earshot.app --args -ownerNames "Alex" \\
-         -microphoneEnabled NO
+         --env EARSHOT_PAGE=feed build/Build/Products/Debug/Earshot.app --args -ownerNames "Alex"
+
+With EARSHOT_DATA a Debug build captures no sound, so real speech never gets into the demo.
 
 Utterances fall into the last hour, so "Last 30 minutes" and "Last hour" questions see them. Three of them get
 phrase audio synthesized with `say` into files (nothing is played aloud).
