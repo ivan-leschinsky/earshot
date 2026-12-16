@@ -13,11 +13,11 @@ workday", "which tasks came up".
 - **Local.** Speech is recognized on the Mac by GigaAM Multilingual v2, which knows 21 languages.
   Settings offer other models: GigaAM v4 (2 languages), Parakeet (25), and Cohere Transcribe (14). Sound never leaves the Mac, and
   by default it is not saved: only text goes to disk. The network is used to download models from Hugging Face, to
-  check for updates, and to reach the assistant at the endpoint you choose. By default that is Ollama on the same Mac.
+  check for updates, and to reach an assistant on another server, if you choose one.
 - **Light.** The speech model runs only on stretches with speech (Silero VAD). Earshot takes about 120 MB of memory, and
   30 seconds of talk are recognized in about 0.3 seconds.
-- **Your choice of assistant.** Any OpenAI-compatible server: Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, OpenAI. If
-  a period is too long for the model, it is condensed into notes first.
+- **An assistant inside.** Qwen3.5 answers on your Mac, with nothing else to install. Or use your own OpenAI-compatible
+  server: Ollama, LM Studio, vLLM, OpenRouter, OpenAI. If a period is too long for the model, it is condensed into notes first.
 - **Who said it.** Voices in a call are labelled "Speaker 1, 2…", and the assistant names them by how people address each
   other. With a sample of your voice, people near you are told apart too.
 - **Calls only, and only clear speech.** System audio is transcribed only during a call (while another app holds the
@@ -38,14 +38,12 @@ On first launch Earshot asks for the microphone and system audio recording and d
 menu shows the progress). Settings → General → Permissions shows what is allowed. Opening Earshot again from Finder or
 Spotlight shows the main window.
 
-The default assistant needs [Ollama](https://ollama.com) with any model, for example:
+To ask questions, press **Download** on the Ask page: Earshot gets Qwen3.5 4B (2.7 GB), or the smaller 2B on a Mac with 8 GB
+of memory. You can choose either one in Settings → Assistant. The model takes up to 4.5 GB of memory while it answers and
+leaves two minutes later ([ADR-0021](docs/adr/0021-built-in-assistant.md)).
 
-```sh
-ollama pull qwen3:4b-instruct
-```
-
-Earshot sets the context size in Ollama from its own "Model context" setting (32K by default). Without this, Ollama on a
-Mac with 48 GB or more takes a 256K context and ~40 GB of wired memory, which breaks sound in the whole system
+To use your own server instead, choose "Your own server" there. With Ollama, Earshot sets the context size itself: Ollama's
+default can take ~40 GB of memory and break sound in the whole system
 ([ADR-0013](docs/adr/0013-ollama-native-api-with-num-ctx.md)).
 
 ## Use
@@ -58,7 +56,8 @@ Mac with 48 GB or more takes a 256K context and ~40 GB of wired memory, which br
 
 ## Build from source
 
-Xcode 16+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and CMake (`brew install xcodegen cmake`). The first build
+also compiles the assistant's server from llama.cpp.
 
 ```sh
 make test        # tests of the core
@@ -82,12 +81,12 @@ EarshotKit/.build/release/earshot-cli ask --window 30m "Which tasks and deadline
 
 | What | Where |
 |---|---|
-| Speech models | `~/Library/Application Support/Earshot/Models/` |
+| Speech models and the assistant's model | `~/Library/Application Support/Earshot/Models/` |
 | Transcripts (JSONL, a file per day) | `~/Library/Application Support/Earshot/Transcripts/` |
 | Voices and names of the day | `~/Library/Application Support/Earshot/Speakers/` |
 | Audio of phrases, if kept | `~/Library/Application Support/Earshot/Audio/` |
 | Settings | `defaults read one.vano.Earshot` |
-| The assistant's API key | Keychain, service `one.vano.Earshot` |
+| The API key of your own server | Keychain, service `one.vano.Earshot` |
 
 In the repository, `EarshotKit/` is a Swift package with all the logic and `Earshot/` is a thin SwiftUI app.
 [How it works](docs/overview/index.html) has a diagram, screenshots and measured costs (open it in a browser). Decisions
@@ -101,5 +100,5 @@ signs and publishes it; installed copies offer the update within a day
 
 ## License
 
-[MIT](LICENSE). Earshot uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) and
-[Sparkle](https://sparkle-project.org) (MIT). Speech models are downloaded separately and have their own licenses.
+[MIT](LICENSE). Earshot uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0),
+[llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and [Sparkle](https://sparkle-project.org) (MIT). Models are downloaded separately and have their own licenses.

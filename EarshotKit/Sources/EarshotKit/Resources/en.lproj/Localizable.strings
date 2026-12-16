@@ -20,3 +20,7 @@
 "Could not download %@" = "Could not download %@";
 "%@ was damaged during the download, try again" = "%@ was damaged during the download, try again";
 "Unknown model format: %@" = "Unknown model format: %@";
+"More accurate, but takes up to 4 GB of memory while it answers: other apps may slow down on this Mac." = "More accurate, but takes up to 4 GB of memory while it answers: other apps may slow down on this Mac.";
+"More accurate. Takes up to 4.5 GB of memory while it answers." = "More accurate. Takes up to 4.5 GB of memory while it answers.";
+"Smaller and faster, up to 2 GB of memory, but often mixes up who promised what and when." = "Smaller and faster, up to 2 GB of memory, but often mixes up who promised what and when.";
+"The built-in assistant did not start: %@" = "The built-in assistant did not start: %@";

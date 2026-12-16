@@ -1,5 +1,7 @@
 # Answers and summaries: any OpenAI-compatible endpoint
 
+Since ADR-0021 a built-in assistant is the default, and it speaks the same API.
+
 **Question.** Which API to use for the model that answers questions about the text, if users choose the endpoint and the
 model themselves?
 

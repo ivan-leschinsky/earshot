@@ -154,6 +154,8 @@ public struct LLMClient: Sendable {
                             let model: String
                             let messages: [ChatMessage]
                             let stream: Bool
+                            /// Thinking models spend minutes on a summary otherwise; others ignore it.
+                            let think = false
                             let options: Options
                         }
                         let body = Body(

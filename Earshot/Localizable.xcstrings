@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ works on this Mac without a network. One download of %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ работает на этом Mac без сети. Скачать нужно один раз, %2$@."
+          }
+        }
+      }
+    },
     "%lld dB" : {
       "localizations" : {
         "ru" : {
@@ -333,12 +343,32 @@
         }
       }
     },
+    "Built-in" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Встроенный"
+          }
+        }
+      }
+    },
     "Built-in microphone" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Встроенный микрофон"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отменить"
           }
         }
       }
@@ -563,6 +593,26 @@
         }
       }
     },
+    "Download the assistant to ask questions" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скачайте ассистента, чтобы задавать вопросы"
+          }
+        }
+      }
+    },
+    "Download the assistant’s model first: Settings → Assistant." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала скачайте модель ассистента: Настройки → Ассистент."
+          }
+        }
+      }
+    },
     "Downloaded, %@" : {
       "localizations" : {
         "ru" : {
@@ -663,12 +713,12 @@
         }
       }
     },
-    "From time to time the assistant reads the latest lines and names the labels when people address each other by name. The text goes to the assistant’s endpoint. It never changes a name you typed." : {
+    "From time to time the assistant reads the latest lines and names the labels when people address each other by name. The text goes only to the assistant from settings. It never changes a name you typed." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ассистент время от времени читает последние реплики и подписывает метки именами, если люди обращаются друг к другу по имени. Текст уходит на эндпоинт ассистента. Имя, которое вы ввели сами, он не меняет."
+            "value" : "Ассистент время от времени читает последние реплики и подписывает метки именами, если люди обращаются друг к другу по имени. Текст уходит только ассистенту из настроек. Имя, которое вы ввели сами, он не меняет."
           }
         }
       }
@@ -1109,6 +1159,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenAI-совместимый сервер"
+          }
+        }
+      }
+    },
+    "Other options…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другие варианты…"
           }
         }
       }
@@ -1573,12 +1633,12 @@
         }
       }
     },
-    "The assistant answers from the lines of the chosen period. The text goes only to the endpoint from settings." : {
+    "The assistant answers from the lines of the chosen period. The text goes only to the assistant from settings." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ассистент ответит по репликам выбранного окна. Текст уходит только на эндпоинт из настроек."
+            "value" : "Ассистент ответит по репликам выбранного окна. Текст уходит только ассистенту из настроек."
           }
         }
       }
@@ -1833,6 +1893,16 @@
         }
       }
     },
+    "Works on this Mac without a network: your conversations go nowhere. The model is in memory only while it answers and two minutes after." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работает на этом Mac без сети: разговоры никуда не уходят. Модель занимает память, только пока отвечает, и ещё две минуты после."
+          }
+        }
+      }
+    },
     "Yesterday" : {
       "localizations" : {
         "ru" : {
@@ -1849,6 +1919,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вы"
+          }
+        }
+      }
+    },
+    "Your own server" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Свой сервер"
           }
         }
       }

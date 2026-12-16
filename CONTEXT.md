@@ -52,11 +52,12 @@ A local model that turns a phrase into text (Parakeet, GigaAM, Cohere Transcribe
 _Avoid_: ASR, engine, voice model
 
 **Assistant**:
-The LLM, external to Earshot, that answers questions about utterances. Set by an endpoint and a model name.
+The LLM that answers questions about utterances. Either **built-in**, a model Earshot downloads and runs itself, or the
+owner's own server, set by an endpoint and a model name.
 _Avoid_: LLM model, chat, bot
 
 **Endpoint**:
-The base URL of the assistant's OpenAI-compatible server, for example `http://localhost:11434/v1`.
+The base URL of the owner's OpenAI-compatible server, for example `http://localhost:11434/v1`.
 _Avoid_: server, API, host
 
 ## Questions

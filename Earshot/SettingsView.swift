@@ -284,30 +284,73 @@ private struct ModelRow: View {
 
     var body: some View {
         let _ = model.modelsVersion
-        let isActive = selected == speech.rawValue
-        let onDisk = speech.isDownloaded()
+        DownloadableRow(
+            title: speech.title, summary: speech.summary, isActive: selected == speech.rawValue,
+            size: speech.isDownloaded() ? speech.sizeOnDisk() : nil, downloadMB: speech.downloadMB,
+            progress: model.downloads[speech], download: { model.download(speech) }, cancel: nil,
+            delete: { model.deleteFiles(of: speech) }, use: { selected = speech.rawValue })
+    }
+}
+
+private struct AssistantModelRow: View {
+    @Environment(AppModel.self) private var model
+    let assistant: BuiltInModel
+    @Binding var selected: String
+
+    var body: some View {
+        let _ = model.modelsVersion
+        DownloadableRow(
+            title: assistant.title, summary: assistant.summary, isActive: selected == assistant.rawValue,
+            size: assistant.isDownloaded() ? assistant.sizeOnDisk() : nil, downloadMB: assistant.downloadMB,
+            progress: model.assistantDownloads[assistant], download: { model.download(assistant) },
+            cancel: { model.cancelDownload(assistant) }, delete: { model.deleteFile(of: assistant) },
+            use: { selected = assistant.rawValue })
+    }
+}
+
+/// A model that can be downloaded, chosen and deleted.
+private struct DownloadableRow: View {
+    let title: String
+    let summary: String
+    let isActive: Bool
+    /// nil when it isn't on disk.
+    let size: Int64?
+    let downloadMB: Int
+    let progress: Double?
+    let download: () -> Void
+    let cancel: (() -> Void)?
+    let delete: () -> Void
+    let use: () -> Void
+
+    var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(isActive ? Color.accentColor : .secondary)
                 .font(.title3)
             VStack(alignment: .leading, spacing: 2) {
-                Text(speech.title).fontWeight(.medium)
-                Text(speech.summary).font(.caption).foregroundStyle(.secondary)
-                Text(onDisk ? "Downloaded, \(speech.sizeOnDisk().formatted(.byteCount(style: .file)))" : "Not downloaded, ~\(speech.downloadMB) MB")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(title).fontWeight(.medium)
+                Text(summary).font(.caption).foregroundStyle(.secondary)
+                Group {
+                    if let size {
+                        Text("Downloaded, \(size.formatted(.byteCount(style: .file)))")
+                    } else {
+                        Text("Not downloaded, ~\(downloadMB) MB")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if let progress = model.downloads[speech] {
+            if let progress {
                 ProgressView(value: progress).frame(width: 80)
-            } else if onDisk {
-                Button("Delete", role: .destructive) { model.deleteFiles(of: speech) }
+                if let cancel { Button("Cancel", action: cancel) }
+            } else if size != nil {
+                Button("Delete", role: .destructive, action: delete)
                     .disabled(isActive)
                     .help(isActive ? "Choose another model first" : "Delete the model’s files")
             } else {
-                Button("Download") { model.download(speech) }
+                Button("Download", action: download)
             }
-            Button("Use") { selected = speech.rawValue }
-                .disabled(isActive)
+            Button("Use", action: use).disabled(isActive)
         }
         .controlSize(.small)
     }
@@ -372,7 +415,7 @@ private struct SpeakerSettings: View {
             } header: {
                 Text("Names today")
             } footer: {
-                Text("From time to time the assistant reads the latest lines and names the labels when people address each other by name. The text goes to the assistant’s endpoint. It never changes a name you typed.")
+                Text("From time to time the assistant reads the latest lines and names the labels when people address each other by name. The text goes only to the assistant from settings. It never changes a name you typed.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -403,6 +446,8 @@ private struct SpeakerNameRow: View {
 
 private struct AssistantSettings: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(DefaultsKey.llmProvider) private var provider = AssistantProvider.builtIn.rawValue
+    @AppStorage(DefaultsKey.builtInModel) private var builtIn = BuiltInModel.recommended.rawValue
     @AppStorage(DefaultsKey.llmBaseURL) private var baseURL = DefaultsValue.llmBaseURL
     @AppStorage(DefaultsKey.llmModel) private var llmModel = ""
     @AppStorage(DefaultsKey.llmContextTokens) private var contextTokens = DefaultsValue.llmContextTokens
@@ -416,48 +461,68 @@ private struct AssistantSettings: View {
     @State private var notifications: UNAuthorizationStatus?
 
     var body: some View {
+        let isBuiltIn = provider == AssistantProvider.builtIn.rawValue
         Form {
             Section {
-                TextField("Endpoint", text: $baseURL, prompt: Text(DefaultsValue.llmBaseURL))
-                if let host = remoteHost {
-                    Label("The endpoint is not on this Mac: the text of your conversations will be sent to \(host).",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.orange)
+                Picker("Assistant", selection: $provider) {
+                    Text("Built-in").tag(AssistantProvider.builtIn.rawValue)
+                    Text("Your own server").tag(AssistantProvider.server.rawValue)
                 }
-                HStack {
-                    Text("Presets:").foregroundStyle(.secondary)
-                    Button("Ollama") { baseURL = "http://localhost:11434/v1" }
-                    Button("LM Studio") { baseURL = "http://localhost:1234/v1" }
+                .pickerStyle(.segmented)
+            }
+            if isBuiltIn {
+                Section {
+                    ForEach(BuiltInModel.allCases) { AssistantModelRow(assistant: $0, selected: $builtIn) }
+                    if let error = model.assistantDownloadError { Text(error).font(.caption).foregroundStyle(.red) }
+                } header: {
+                    Text("Model")
+                } footer: {
+                    Text("Works on this Mac without a network: your conversations go nowhere. The model is in memory only while it answers and two minutes after.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .controlSize(.small)
-                SecureField("API key", text: $apiKey, prompt: Text("not needed for Ollama and LM Studio"))
-                    .onChange(of: apiKey) { _, key in Keychain.write(key, account: Keychain.llmAPIKeyAccount) }
-                HStack {
-                    TextField("Model", text: $llmModel, prompt: Text("the first available"))
-                    Menu("Models") {
-                        ForEach(models, id: \.self) { name in Button(name) { llmModel = name } }
+            } else {
+                Section {
+                    TextField("Endpoint", text: $baseURL, prompt: Text(DefaultsValue.llmBaseURL))
+                    if let host = remoteHost {
+                        Label("The endpoint is not on this Mac: the text of your conversations will be sent to \(host).",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange)
                     }
-                    .fixedSize()
-                    .disabled(models.isEmpty)
-                    Button("Refresh the list", systemImage: "arrow.clockwise") { Task { await refresh() } }
-                        .labelStyle(.iconOnly)
+                    HStack {
+                        Text("Presets:").foregroundStyle(.secondary)
+                        Button("Ollama") { baseURL = "http://localhost:11434/v1" }
+                        Button("LM Studio") { baseURL = "http://localhost:1234/v1" }
+                    }
+                    .controlSize(.small)
+                    SecureField("API key", text: $apiKey, prompt: Text("not needed for Ollama and LM Studio"))
+                        .onChange(of: apiKey) { _, key in Keychain.write(key, account: Keychain.llmAPIKeyAccount) }
+                    HStack {
+                        TextField("Model", text: $llmModel, prompt: Text("the first available"))
+                        Menu("Models") {
+                            ForEach(models, id: \.self) { name in Button(name) { llmModel = name } }
+                        }
+                        .fixedSize()
+                        .disabled(models.isEmpty)
+                        Button("Refresh the list", systemImage: "arrow.clockwise") { Task { await refresh() } }
+                            .labelStyle(.iconOnly)
+                    }
+                    if let listError { Text(listError).font(.caption).foregroundStyle(.red) }
+                    Picker("Model context", selection: $contextTokens) {
+                        Text("8K: fast, ~4 GB").tag(8192)
+                        Text("16K: ~5 GB").tag(16384)
+                        Text("32K: ~7.5 GB, recommended").tag(32768)
+                        Text("64K: ~12 GB, slower").tag(65536)
+                        Text("128K: ~20 GB, slow").tag(131072)
+                    }
+                    Text("How much text fits in one request: 30 minutes of talk are about 14K tokens. If the period is longer, the assistant first condenses it into notes, part by part. Memory is given for qwen3:4b in Ollama: Earshot sets this size there by itself.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } header: {
+                    Text("OpenAI-compatible server")
                 }
-                if let listError { Text(listError).font(.caption).foregroundStyle(.red) }
-                Picker("Model context", selection: $contextTokens) {
-                    Text("8K: fast, ~4 GB").tag(8192)
-                    Text("16K: ~5 GB").tag(16384)
-                    Text("32K: ~7.5 GB, recommended").tag(32768)
-                    Text("64K: ~12 GB, slower").tag(65536)
-                    Text("128K: ~20 GB, slow").tag(131072)
-                }
-                Text("How much text fits in one request: 30 minutes of talk are about 14K tokens. If the period is longer, the assistant first condenses it into notes, part by part. Memory is given for qwen3:4b in Ollama: Earshot sets this size there by itself.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Text("OpenAI-compatible server")
             }
             Section {
                 HStack {
-                    Button("Test") { Task { await test() } }.disabled(checking)
+                    Button("Test") { Task { await test() } }.disabled(checking || !model.assistantReady)
                     if checking { ProgressView().controlSize(.small) }
                     if let check {
                         Label(check.text, systemImage: check.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
@@ -465,8 +530,8 @@ private struct AssistantSettings: View {
                             .lineLimit(2)
                     }
                 }
-                Text("Text goes only to this endpoint: when you ask a question, for the workday summary, and while speakers’ names are guessed. With Ollama or LM Studio on this Mac everything stays local.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if !isBuiltIn { Text("Text goes only to this endpoint: when you ask a question, for the workday summary, and while speakers’ names are guessed. With Ollama or LM Studio on this Mac everything stays local.")
+                    .font(.caption).foregroundStyle(.secondary) }
             }
             Section {
                 Toggle("Workday summary at \(String(format: "%02d:00", workdayEnd % 24))", isOn: $workdaySummary)
@@ -485,7 +550,8 @@ private struct AssistantSettings: View {
         }
         .formStyle(.grouped)
         .task(id: workdaySummary) { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
-        .task(id: baseURL) { await refresh() }
+        .task(id: provider + baseURL) { if provider == AssistantProvider.server.rawValue { await refresh() } }
+        .onChange(of: provider + builtIn) { check = nil }
     }
 
     /// Host of the endpoint when it is outside this Mac and the local network (ADR-0008).

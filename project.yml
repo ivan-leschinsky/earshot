@@ -17,6 +17,13 @@ targets:
     platform: macOS
     sources:
       - Earshot
+      # The built-in assistant (ADR-0021); scripts/build-llama-server.sh makes it.
+      - path: vendor/llama-server
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Helpers
+        attributes: [CodeSignOnCopy]
     dependencies:
       - package: EarshotKit
         product: EarshotKit
@@ -45,7 +52,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: one.vano.Earshot
         PRODUCT_NAME: Earshot
-        MARKETING_VERSION: 0.2.0
+        MARKETING_VERSION: 0.3.0
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: "6.0"
         ENABLE_HARDENED_RUNTIME: YES

@@ -34,6 +34,14 @@ ditto build/Build/Products/Release/Earshot.app "$APP"
 plutil -replace SUFeedURL -string "$FEED_URL" "$APP/Contents/Info.plist"
 plutil -replace SUPublicEDKey -string "$PUBLIC_KEY" "$APP/Contents/Info.plist"
 
+# The licences of what the app includes ask for this.
+for package in llama.cpp:vendor/llama.cpp-LICENSE FluidAudio:build/SourcePackages/checkouts/FluidAudio/LICENSE \
+  Sparkle:build/SourcePackages/artifacts/sparkle/Sparkle/LICENSE; do
+  printf '==== %s ====\n\n' "${package%%:*}"
+  cat "${package#*:}"
+  printf '\n\n'
+done > "$APP/Contents/Resources/ThirdPartyNotices.txt"
+
 # One certificate for every release: macOS ties the microphone and system audio permissions to it, so they survive
 # updates. Inside out, because each seal covers what it contains.
 sign() { codesign --force --options runtime --timestamp=none --sign "$IDENTITY" --keychain "$EARSHOT_RELEASE_KEYCHAIN" "$@"; }
@@ -41,6 +49,7 @@ SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 rm -rf "$SPARKLE/XPCServices" "$SPARKLE/Versions/Current/XPCServices"  # only for sandboxed apps
 sign "$SPARKLE/Versions/Current/Autoupdate" "$SPARKLE/Versions/Current/Updater.app"
 sign "$SPARKLE"
+sign "$APP/Contents/Helpers/llama-server"
 sign --entitlements Earshot/Earshot.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 [ "$(lipo -archs "$APP/Contents/MacOS/Earshot")" = arm64 ]

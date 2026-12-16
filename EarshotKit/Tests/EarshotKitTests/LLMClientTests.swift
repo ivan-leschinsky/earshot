@@ -193,7 +193,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             guard request.url?.path() == "/api/chat" else { return (404, "wrong path \(request.url!)") }
             let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
             let options = json?["options"] as? [String: Any]
-            guard json?["model"] as? String == "m", json?["stream"] as? Bool == true,
+            guard json?["model"] as? String == "m", json?["stream"] as? Bool == true, json?["think"] as? Bool == false,
                   options?["num_ctx"] as? Int == 4096,
                   // complete() caps the reply so a looping model can't run for minutes in the background.
                   options?["num_predict"] as? Int == LLMClient.maxCompleteTokens

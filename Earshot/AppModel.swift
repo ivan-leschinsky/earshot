@@ -166,6 +166,8 @@ final class AppModel {
     /// Download progress of models being fetched from settings.
     private(set) var downloads: [SpeechModel: Double] = [:]
     private(set) var downloadError: String?
+    private(set) var assistantDownloads: [BuiltInModel: Double] = [:]
+    private(set) var assistantDownloadError: String?
     /// Bumped when model files change on disk, so views re-read sizes.
     private(set) var modelsVersion = 0
 
@@ -176,6 +178,9 @@ final class AppModel {
     let router = AudioRouter()
     /// nil in local builds.
     let updater = Updater()
+    private let server = AssistantServer(executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/llama-server"))
+    private var serverStop: Task<Void, Never>?
+    private var assistantDownloadTasks: [BuiltInModel: Task<Void, Never>] = [:]
     private let transcriber = Transcriber()
     private let defaults = UserDefaults.standard
     private let log = Logger(subsystem: "one.vano.Earshot", category: "app")
@@ -220,6 +225,7 @@ final class AppModel {
     }
 
     init() {
+        defaults.chooseAssistant(usedBefore: FileManager.default.fileExists(atPath: EarshotPaths.transcripts.path))
         DefaultsValue.register(in: defaults)
     }
 
@@ -229,6 +235,11 @@ final class AppModel {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.settingsChanged() }
         }
+        // The built-in assistant's process must not outlive the app.
+        let server = server
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { _ in server.terminateNow() }
         settingsChanged()
         Task { await reloadToday() }
         #if DEBUG
@@ -529,7 +540,7 @@ final class AppModel {
 
     /// Asks the assistant for names after a few new labeled phrases, at most every 3 minutes.
     private func guessNamesIfDue() {
-        guard defaults.bool(forKey: DefaultsKey.autoSpeakerNames), guessTask == nil, labeledSinceGuess >= 6,
+        guard defaults.bool(forKey: DefaultsKey.autoSpeakerNames), assistantReady, guessTask == nil, labeledSinceGuess >= 6,
             lastGuess.map({ Date().timeIntervalSince($0) > 180 }) ?? true
         else { return }
         labeledSinceGuess = 0
@@ -544,8 +555,7 @@ final class AppModel {
             }
             do {
                 let assistant = Assistant(
-                    client: LLMClient(endpoint: try await endpoint()),
-                    contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens),
+                    client: LLMClient(endpoint: try await endpoint()), contextTokens: defaults.assistantContextTokens,
                     ownerNames: defaults.string(forKey: DefaultsKey.ownerNames) ?? "")
                 let guessed = try await assistant.guessSpeakerNames(recent)
                 guard day == self.day, !guessed.isEmpty else { return }
@@ -672,7 +682,8 @@ final class AppModel {
 
     func ask(_ question: String, window: TimeWindow) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty else { return }
+        // Without its model the assistant can't answer: the Ask page offers the download instead.
+        guard !question.isEmpty, assistantReady else { return }
         askTask?.cancel()
         let answer = Answer(question: question, window: window.title)
         answers.append(answer)
@@ -688,8 +699,22 @@ final class AppModel {
         askingID = nil
     }
 
+    /// False while the built-in assistant has no model yet.
+    var assistantReady: Bool {
+        _ = modelsVersion
+        return defaults.assistantProvider == .server || defaults.builtInModel.isDownloaded()
+    }
+
     func endpoint() async throws -> LLMEndpoint {
-        try await LLMEndpoint.resolve(
+        if defaults.assistantProvider == .builtIn {
+            let model = defaults.builtInModel
+            guard model.isDownloaded() else {
+                throw SettingsError(String(localized: "Download the assistant’s model first: Settings → Assistant."))
+            }
+            defer { stopServerWhenIdle() }
+            return try await server.endpoint(model: model.file(), contextTokens: model.contextTokens)
+        }
+        return try await LLMEndpoint.resolve(
             baseURL: defaults.llmBaseURL, model: defaults.llmModel, apiKey: Keychain.read(Keychain.llmAPIKeyAccount),
             contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens))
     }
@@ -707,7 +732,7 @@ final class AppModel {
             if defaults.bool(forKey: DefaultsKey.echoFilter) { utterances = EchoFilter.removingEchoes(utterances) }
             utterances = named(utterances)
             let assistant = Assistant(
-                client: LLMClient(endpoint: endpoint), contextTokens: defaults.integer(forKey: DefaultsKey.llmContextTokens),
+                client: LLMClient(endpoint: endpoint), contextTokens: defaults.assistantContextTokens,
                 ownerNames: defaults.string(forKey: DefaultsKey.ownerNames) ?? "")
             for try await event in assistant.answer(question: question, utterances: utterances, windowTitle: window.title) {
                 switch event {
@@ -730,7 +755,49 @@ final class AppModel {
         return item.id
     }
 
-    private func end(_ id: UUID) { work.removeAll { $0.id == id } }
+    private func end(_ id: UUID) {
+        work.removeAll { $0.id == id }
+        stopServerWhenIdle()
+    }
+
+    /// The built-in model leaves memory two minutes after the last request: a follow-up question needs no new start.
+    private func stopServerWhenIdle() {
+        serverStop?.cancel()
+        serverStop = Task {
+            try? await Task.sleep(for: .seconds(120))
+            guard !Task.isCancelled, work.isEmpty else { return }
+            await server.stop()
+        }
+    }
+
+    // MARK: - Built-in assistant
+
+    func download(_ model: BuiltInModel) {
+        guard assistantDownloads[model] == nil else { return }
+        assistantDownloads[model] = 0
+        assistantDownloadError = nil
+        assistantDownloadTasks[model] = Task {
+            do {
+                try await model.download { fraction in
+                    Task { @MainActor in
+                        if self.assistantDownloads[model] != nil { self.assistantDownloads[model] = fraction }
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { assistantDownloadError = "\(model.title): \(error.localizedDescription)" }
+            }
+            assistantDownloads[model] = nil
+            assistantDownloadTasks[model] = nil
+            modelsVersion += 1
+        }
+    }
+
+    func cancelDownload(_ model: BuiltInModel) { assistantDownloadTasks[model]?.cancel() }
+
+    func deleteFile(of model: BuiltInModel) {
+        do { try model.delete() } catch { assistantDownloadError = error.localizedDescription }
+        modelsVersion += 1
+    }
 
     // MARK: - Workday summary
 
@@ -759,7 +826,7 @@ final class AppModel {
         defaults.set(SpeakerNames.dayName(day), forKey: DefaultsKey.lastWorkdaySummary)
         let window = TimeWindow.workday
         let utterances = await store.utterances(in: window.interval(workdayHours: defaults.workdayHours))
-        guard utterances.count >= 3 else { return }
+        guard utterances.count >= 3, assistantReady else { return }
         let answer = Answer(question: String(localized: "Workday summary"), window: window.title)
         answers.append(answer)
         await run(answer.id, question: Self.templates[0].question, window: window)

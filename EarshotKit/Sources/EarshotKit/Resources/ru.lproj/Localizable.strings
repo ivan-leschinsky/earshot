@@ -20,3 +20,7 @@
 "Could not download %@" = "Не удалось скачать %@";
 "%@ was damaged during the download, try again" = "Файл %@ повредился при скачивании, попробуйте ещё раз";
 "Unknown model format: %@" = "Неизвестный формат модели: %@";
+"More accurate, but takes up to 4 GB of memory while it answers: other apps may slow down on this Mac." = "Точнее, но занимает до 4 ГБ памяти, пока отвечает: другие приложения на этом Mac могут замедлиться.";
+"More accurate. Takes up to 4.5 GB of memory while it answers." = "Точнее. Занимает до 4,5 ГБ памяти, пока отвечает.";
+"Smaller and faster, up to 2 GB of memory, but often mixes up who promised what and when." = "Меньше и быстрее, до 2 ГБ памяти, но часто путает, кто что обещал и когда.";
+"The built-in assistant did not start: %@" = "Встроенный ассистент не запустился: %@";

@@ -1,6 +1,5 @@
 import Accelerate
 import CoreML
-import CryptoKit
 import Foundation
 
 /// A GigaAM model converted to Core ML: where it is downloaded from and how it becomes ready to run (ADR-0020).
@@ -67,10 +66,7 @@ struct GigaAMPackage: Sendable, Equatable {
                 let before = done
                 let temporary = try await fetch(file.path) { progress?(.downloading((Double(before) + Double($0)) / total)) }
                 defer { try? fm.removeItem(at: temporary) }
-                let digest = try SHA256.hash(data: Data(contentsOf: temporary, options: .mappedIfSafe))
-                guard digest.map({ String(format: "%02x", $0) }).joined() == file.sha256 else {
-                    throw GigaAMError.corrupted(file.path)
-                }
+                try Download.verify(temporary, sha256: file.sha256)
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
                 try fm.moveItem(at: temporary, to: target)
@@ -105,13 +101,8 @@ struct GigaAMPackage: Sendable, Equatable {
     }
 
     private func fetch(_ path: String, progress: (@Sendable (Int64) -> Void)?) async throws -> URL {
-        let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(path)")!
-        let (file, response) = try await URLSession.shared.download(from: url, delegate: DownloadProgress(report: progress))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            try? FileManager.default.removeItem(at: file)
-            throw GigaAMError.download(path)
-        }
-        return file
+        try await Download.file(
+            URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(path)")!, progress: progress)
     }
 }
 
@@ -129,28 +120,11 @@ actor Preparations {
     }
 }
 
-/// Async downloads don't call `didWriteData`, so the byte count is observed on the task itself.
-private final class DownloadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let report: (@Sendable (Int64) -> Void)?
-    private var observation: NSKeyValueObservation?
-
-    init(report: (@Sendable (Int64) -> Void)?) { self.report = report }
-
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        guard let report else { return }
-        observation = task.observe(\.countOfBytesReceived) { task, _ in report(task.countOfBytesReceived) }
-    }
-}
-
 enum GigaAMError: LocalizedError {
-    case download(String)
-    case corrupted(String)
     case badFormat(String)
 
     var errorDescription: String? {
         switch self {
-        case .download(let path): localized("Could not download \(path)")
-        case .corrupted(let path): localized("\(path) was damaged during the download, try again")
         case .badFormat(let what): localized("Unknown model format: \(what)")
         }
     }

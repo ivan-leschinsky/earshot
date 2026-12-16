@@ -204,11 +204,15 @@ func copyToPasteboard(_ text: String) {
 /// Questions about a time window and the assistant's answers.
 private struct AskView: View {
     @Environment(AppModel.self) private var model
+    // Read so the page redraws when the assistant changes in settings.
+    @AppStorage(DefaultsKey.llmProvider) private var provider = ""
+    @AppStorage(DefaultsKey.builtInModel) private var builtIn = ""
     @State private var question = ""
     @State private var window = TimeWindow.lastMinutes(30)
     @FocusState private var focused: Bool
 
     var body: some View {
+        let _ = (provider, builtIn)
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -223,11 +227,11 @@ private struct AskView: View {
                     ContentUnavailableView(
                         "Ask about your day", systemImage: "sparkles",
                         description: Text(
-                            "The assistant answers from the lines of the chosen period. The text goes only to the endpoint from settings."))
+                            "The assistant answers from the lines of the chosen period. The text goes only to the assistant from settings."))
                 }
             }
             Divider()
-            composer
+            if model.assistantReady { composer } else { AssistantSetup().padding() }
         }
         .navigationTitle("Ask")
         .toolbar {
@@ -275,6 +279,37 @@ private struct AskView: View {
     }
 }
 
+/// In place of the question field until the built-in assistant has its model.
+private struct AssistantSetup: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(DefaultsKey.builtInModel) private var selected = BuiltInModel.recommended.rawValue
+
+    var body: some View {
+        let assistant = BuiltInModel(rawValue: selected) ?? .recommended
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Download the assistant to ask questions").font(.headline)
+            Text("\(assistant.title) works on this Mac without a network. One download of \(Text(Int64(assistant.downloadMB) * 1_000_000, format: .byteCount(style: .file))).")
+                .foregroundStyle(.secondary)
+            HStack {
+                if let progress = model.assistantDownloads[assistant] {
+                    ProgressView(value: progress).frame(maxWidth: 260)
+                    Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
+                    Button("Cancel") { model.cancelDownload(assistant) }
+                } else {
+                    Button("Download") { model.download(assistant) }.buttonStyle(.borderedProminent)
+                    Button("Other options…") {
+                        UserDefaults.standard.set("assistant", forKey: "settingsTab")
+                        openSettings()
+                    }
+                }
+            }
+            if let error = model.assistantDownloadError { Text(error).font(.caption).foregroundStyle(.red) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private struct AnswerView: View {
     let answer: AppModel.Answer
 
@@ -312,6 +347,8 @@ private struct AnswerView: View {
     }
 
     static func markdown(_ text: String) -> AttributedString {
+        // Inline markdown only, so list markers are drawn here.
+        let text = text.replacing(/(?m)^(\s*)[*-]\s+/) { "\($0.output.1)• " }
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }

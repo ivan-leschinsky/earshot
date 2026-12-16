@@ -11,9 +11,13 @@ SIGN_IDENTITY ?= -
 DEVELOPMENT_TEAM ?=
 -include Local.mk
 
-.PHONY: project app test cli install run icon clean
+.PHONY: server project app test cli install run icon clean
 
-project:
+# The built-in assistant; built once, then only when the pinned version changes.
+server:
+	scripts/build-llama-server.sh
+
+project: server
 	xcodegen generate --quiet
 
 app: project

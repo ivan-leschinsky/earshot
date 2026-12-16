@@ -74,7 +74,7 @@
     <p class="lead">A menu bar app for macOS. It listens to the microphone and to calls, turns speech in many languages into text,
       tells voices apart, and asks a local model when you have a question.</p>
     <span class="chip">Swift 6, SwiftUI, macOS 15+</span><span class="chip">GigaAM, Parakeet, Silero VAD, WeSpeaker</span>
-    <span class="chip">Ollama or any OpenAI-compatible server</span>
+    <span class="chip">Qwen3.5 in llama.cpp, or your own server</span>
   </div>
 </section>
 
@@ -85,7 +85,7 @@
   <div class="card stat"><div class="n">~120 MB</div><div class="d">of memory while Earshot listens and tells voices apart</div></div>
   <div class="card stat"><div class="n">×90</div><div class="d">faster than real time: 30 s of talk in 0.33 s</div></div>
   <div class="card stat"><div class="n">~10%</div><div class="d">of one CPU core while listening to both sources all the time</div></div>
-  <div class="card stat"><div class="n">0 bytes</div><div class="d">of sound and text sent to the network when the assistant is Ollama on this Mac</div></div>
+  <div class="card stat"><div class="n">0 bytes</div><div class="d">of sound and text sent to the network with the built-in assistant</div></div>
 </div>
 
 <h2>What it looks like</h2>
@@ -111,8 +111,8 @@
   <figure class="card"><img src="img/settings-speakers.png" alt="Settings, Speakers: voice similarity, the owner's name, voice sample, names today: Anna and Mark guessed">
     <figcaption><b>Speakers.</b> Your name, your voice sample, how similar voices must be. The assistant guesses the names of the day,
       and you can correct any of them.</figcaption></figure>
-  <figure class="card"><img src="img/settings-assistant.png" alt="Settings, Assistant: Ollama endpoint, the model qwen3:4b-instruct, 32K context, workday summary at 19:00">
-    <figcaption><b>Assistant.</b> Any OpenAI-compatible server. Context sizes are labelled with the memory they take.
+  <figure class="card"><img src="img/settings-assistant.png" alt="Settings, Assistant: built-in or your own server, Qwen3.5 4B and 2B, workday summary at 19:00">
+    <figcaption><b>Assistant.</b> A built-in model, or any OpenAI-compatible server.
       A workday summary comes as a notification.</figcaption></figure>
 </div>
 <figure class="card" style="margin-top:14px; max-width: 560px"><img src="img/settings-data.png" alt="Settings, Data: folder, retention, audio of phrases kept for 7 days, size">
@@ -121,7 +121,7 @@
 <h2>How sound becomes an answer</h2>
 <p class="lead">Two lanes: recording (all the time, on this Mac) and reading (when you ask).</p>
 <div class="card diagram">
-  <svg viewBox="0 0 1080 360" role="img" aria-label="Diagram: microphone and system audio, call gate, 16 kHz, VAD, phrase, loudness gate, speech model, voice, utterance and sound to disk; on a question: echo filter, names, assistant, Ollama">
+  <svg viewBox="0 0 1080 360" role="img" aria-label="Diagram: microphone and system audio, call gate, 16 kHz, VAD, phrase, loudness gate, speech model, voice, utterance and sound to disk; on a question: echo filter, names, assistant, model">
     <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/></marker></defs>
     <text x="14" y="20" class="lane">RECORDING, ALL THE TIME</text>
@@ -144,7 +144,7 @@
     <rect class="box" x="852" y="288" width="210" height="50" rx="10"/><text x="864" y="309">Lines of the period</text><text x="864" y="326" class="sub">"last 30 minutes", "workday"</text>
     <rect class="box" x="640" y="288" width="186" height="50" rx="10"/><text x="652" y="309">Echo and names</text><text x="652" y="326" class="sub">repeats hidden, labels → names</text>
     <rect class="box" x="428" y="288" width="186" height="50" rx="10"/><text x="440" y="309">Assistant</text><text x="440" y="326" class="sub">fits? otherwise notes first</text>
-    <rect class="hot" x="216" y="288" width="186" height="50" rx="10"/><text x="228" y="309">Ollama /api/chat</text><text x="228" y="326" class="sub">qwen3:4b, num_ctx 32K</text>
+    <rect class="hot" x="216" y="288" width="186" height="50" rx="10"/><text x="228" y="309">Built-in assistant</text><text x="228" y="326" class="sub">llama-server, Qwen3.5</text>
     <rect class="box" x="14" y="288" width="176" height="50" rx="10"/><text x="26" y="309">The answer streams</text><text x="26" y="326" class="sub">window, notification</text>
     <path class="arrow" d="M957 226 L957 286"/><path class="arrow" d="M852 313 L828 313"/><path class="arrow" d="M640 313 L616 313"/>
     <path class="arrow" d="M428 313 L404 313"/><path class="arrow" d="M216 313 L192 313"/>
@@ -173,7 +173,7 @@
       <tr><td>CPU</td><td>~10% of one core: VAD and resampling of two sources; recognition runs only on phrases</td></tr>
       <tr><td>Recognition</td><td>30 s of talk in 0.33 s with GigaAM Multilingual v2 on the CPU; the first start of the model takes ~6 s once, later ones 0.3 s (<a href="../adr/0020-gigaam-and-cohere-models.md">ADR-0020</a> compares the models)</td></tr>
       <tr><td>Voices</td><td>37 ms per phrase on the CPU, ~70 MB</td></tr>
-      <tr><td>Network</td><td>model downloads from Hugging Face, the daily update check, and requests to the assistant's endpoint</td></tr>
+      <tr><td>Network</td><td>model downloads from Hugging Face, the daily update check, and requests to your own server, if you use one</td></tr>
     </table>
   </div>
   <div class="card">
@@ -183,12 +183,23 @@
       <tr><td>Silero VAD, WeSpeaker</td><td>1 MB, 13 MB</td></tr>
       <tr><td>Text</td><td>tens of KB a day, one JSONL file per day, kept for 30 days by default</td></tr>
       <tr><td>Audio of phrases, if on</td><td>AAC 64 kbit/s: ~8 KB per second, an hour of speech is about 28 MB</td></tr>
-      <tr><td>The assistant's model</td><td>qwen3:4b-instruct in Ollama: 2.5 GB</td></tr>
+      <tr><td>The assistant's model</td><td>Qwen3.5 4B: 2.7 GB, 2B: 1.3 GB</td></tr>
     </table>
   </div>
 </div>
 <div class="card" style="margin-top:14px">
-  <h3>Assistant: qwen3:4b-instruct in Ollama by context size</h3>
+  <h3>Built-in assistant</h3>
+  <table>
+    <thead><tr><th>Model</th><th>Process memory</th><th>Model file in memory</th><th>Start</th><th>A short summary</th></tr></thead>
+    <tbody>
+      <tr class="hl"><td><b>Qwen3.5 4B</b>, 32K context</td><td>1.7 GB</td><td>2.7 GB</td><td>1-4 s</td><td>2-7 s</td></tr>
+      <tr><td>Qwen3.5 2B, 16K context</td><td>0.65 GB</td><td>1.3 GB</td><td>about 1 s</td><td>1-3 s</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="margin:8px 0 0">It runs only while it answers and two minutes after (<a href="../adr/0021-built-in-assistant.md">ADR-0021</a>).</p>
+</div>
+<div class="card" style="margin-top:14px">
+  <h3>With Ollama instead: qwen3:4b-instruct by context size</h3>
   <table>
     <thead><tr><th>Context</th><th>Model memory</th><th>Wired in the system</th><th>Full answer</th><th>Generation</th></tr></thead>
     <tbody>
@@ -206,7 +217,7 @@
 <h2>Privacy</h2>
 <div class="grid g3">
   <div class="card"><h3>Sound</h3><p class="muted">Never leaves the Mac. It is saved only if you turn that on, only phrases with speech, for 1 to 30 days or as long as the text.</p></div>
-  <div class="card"><h3>Text and voices</h3><p class="muted">In <code>~/Library/Application Support/Earshot</code>, deleted together. Text goes only to the assistant's endpoint: for your questions, the workday summary and guessing names. Settings warn you when the endpoint is not on this Mac.</p></div>
+  <div class="card"><h3>Text and voices</h3><p class="muted">In <code>~/Library/Application Support/Earshot</code>, deleted together. With the built-in assistant text stays here too. With your own server it goes there: for your questions, the workday summary and guessing names. Settings warn you when that server is not on this Mac.</p></div>
   <div class="card"><h3>Permissions</h3><p class="muted">Microphone and "System Audio Recording", not "Screen Recording". Without a permission that source is simply not listened to.</p></div>
 </div>
 

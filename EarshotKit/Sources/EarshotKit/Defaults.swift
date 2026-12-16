@@ -31,6 +31,9 @@ public enum DefaultsKey {
     public static let ownerNames = "ownerNames"
     public static let autoSpeakerNames = "autoSpeakerNames"
 
+    /// "builtin" (ADR-0021) or "server"; chosen once at the first launch, see `chooseAssistant`.
+    public static let llmProvider = "llmProvider"
+    public static let builtInModel = "builtInModel"
     public static let llmBaseURL = "llmBaseURL"
     public static let llmModel = "llmModel"
     public static let llmContextTokens = "llmContextTokens"
@@ -75,6 +78,7 @@ public enum DefaultsValue {
             DefaultsKey.speakerThreshold: speakerThreshold,
             DefaultsKey.ownerNames: "",
             DefaultsKey.autoSpeakerNames: true,
+            DefaultsKey.builtInModel: BuiltInModel.recommended.rawValue,
             DefaultsKey.llmBaseURL: llmBaseURL,
             DefaultsKey.llmModel: "",
             DefaultsKey.llmContextTokens: llmContextTokens,
@@ -85,7 +89,34 @@ public enum DefaultsValue {
     }
 }
 
+/// Who answers questions.
+public enum AssistantProvider: String, Sendable {
+    case builtIn = "builtin"
+    case server
+}
+
 extension UserDefaults {
+    /// New users start with the built-in assistant; whoever used Earshot before keeps the server they set up.
+    /// On a Mac with 8 GB names are not guessed by default: that would load the model during every call.
+    public func chooseAssistant(usedBefore: Bool, lowMemory: Bool = BuiltInModel.lowMemory) {
+        guard string(forKey: DefaultsKey.llmProvider) == nil else { return }
+        set((usedBefore ? AssistantProvider.server : .builtIn).rawValue, forKey: DefaultsKey.llmProvider)
+        if !usedBefore, lowMemory { set(false, forKey: DefaultsKey.autoSpeakerNames) }
+    }
+
+    public var assistantProvider: AssistantProvider {
+        string(forKey: DefaultsKey.llmProvider).flatMap(AssistantProvider.init) ?? .server
+    }
+
+    public var builtInModel: BuiltInModel {
+        string(forKey: DefaultsKey.builtInModel).flatMap(BuiltInModel.init) ?? .recommended
+    }
+
+    /// Context of the assistant in use.
+    public var assistantContextTokens: Int {
+        assistantProvider == .builtIn ? builtInModel.contextTokens : integer(forKey: DefaultsKey.llmContextTokens)
+    }
+
     /// Work hours from settings, start <= end even if the owner swapped them.
     public var workdayHours: ClosedRange<Int> {
         let start = integer(forKey: DefaultsKey.workdayStartHour)
