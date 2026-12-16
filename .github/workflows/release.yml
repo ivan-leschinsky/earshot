@@ -26,17 +26,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git -c credential.helper='!gh auth git-credential' fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          # The empty helper first: the runner's git would otherwise save the token to the keychain, and Swift's
+          # downloads from github.com then wait forever for someone to allow access to it.
+          git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git merge-base --is-ancestor HEAD origin/main
 
-      # Downloads from GitHub sometimes hang forever on the runner: give each try 3 minutes.
-      - name: Fetch dependencies
-        run: |
-          for try in 1 2 3; do
-            perl -e 'alarm 180; exec @ARGV' swift package --package-path EarshotKit resolve && exit 0
-            echo "Try $try failed"
-          done
-          exit 1
       - run: make test
         timeout-minutes: 15
       - run: brew install xcodegen

@@ -16,14 +16,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Downloads from GitHub sometimes hang forever on the runner: give each try 3 minutes.
-      - name: Fetch dependencies
-        run: |
-          for try in 1 2 3; do
-            perl -e 'alarm 180; exec @ARGV' swift package --package-path EarshotKit resolve && exit 0
-            echo "Try $try failed"
-          done
-          exit 1
       - run: make test
       - run: brew install xcodegen
       - run: make app
