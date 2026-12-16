@@ -1,0 +1,66 @@
+# A tag vX.Y.Z builds, signs and publishes a release. https://earshot.vano.dev takes the download and the update feed
+# from the latest release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number is the commit count
+          persist-credentials: false
+
+      # actions/checkout leaves an annotated tag as a plain commit, without its message (the release notes).
+      - name: Fetch the tag's message
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper='!gh auth git-credential' fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git merge-base --is-ancestor HEAD origin/main
+
+      - run: make test
+      - run: brew install xcodegen
+
+      - name: Import the signing certificate
+        env:
+          CERTIFICATE: ${{ secrets.RELEASE_CERTIFICATE_P12 }}
+          PASSWORD: ${{ secrets.RELEASE_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$PASSWORD" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$PASSWORD" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          echo "EARSHOT_RELEASE_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Package
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: scripts/package-release.sh "$GITHUB_REF_NAME"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            cat build/release/notes.md
+            printf '\n\nInstall: [earshot.vano.dev](https://earshot.vano.dev). Installed copies update themselves.\n'
+          } > build/release/body.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Earshot ${GITHUB_REF_NAME#v}" \
+            --notes-file build/release/body.md \
+            build/release/Earshot.zip build/release/appcast.xml build/release/SHA256SUMS

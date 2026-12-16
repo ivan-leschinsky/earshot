@@ -1,6 +1,15 @@
-# Earshot: сборка, тесты, установка.
+# Earshot: build, test, install.
 DERIVED := build
 APP := $(DERIVED)/Build/Products/Release/Earshot.app
+PACKAGES := $(DERIVED)/SourcePackages
+
+# Signing. "-" is an ad-hoc signature: it works without an Apple account, but macOS asks for the permissions again
+# after every build. To keep them, put your certificate into Local.mk (not in git):
+#   SIGN_IDENTITY = Apple Development
+#   DEVELOPMENT_TEAM = ABCDE12345
+SIGN_IDENTITY ?= -
+DEVELOPMENT_TEAM ?=
+-include Local.mk
 
 .PHONY: project app test cli install run icon clean
 
@@ -9,7 +18,8 @@ project:
 
 app: project
 	xcodebuild -project Earshot.xcodeproj -scheme Earshot -configuration Release \
-		-derivedDataPath $(DERIVED) -quiet build
+		-destination "platform=macOS,arch=arm64" -derivedDataPath $(DERIVED) -clonedSourcePackagesDirPath $(PACKAGES) \
+		CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" DEVELOPMENT_TEAM="$(DEVELOPMENT_TEAM)" $(XCODEBUILD_SETTINGS) -quiet build
 
 test:
 	cd EarshotKit && swift test
@@ -21,7 +31,7 @@ cli:
 install: app
 	rm -rf /Applications/Earshot.app
 	cp -R $(APP) /Applications/Earshot.app
-	@echo "Установлено: /Applications/Earshot.app"
+	@echo "Installed: /Applications/Earshot.app"
 
 run: install
 	open /Applications/Earshot.app
