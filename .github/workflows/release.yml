@@ -29,7 +29,16 @@ jobs:
           git -c credential.helper='!gh auth git-credential' fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git merge-base --is-ancestor HEAD origin/main
 
+      # Downloads from GitHub sometimes hang forever on the runner: give each try 3 minutes.
+      - name: Fetch dependencies
+        run: |
+          for try in 1 2 3; do
+            perl -e 'alarm 180; exec @ARGV' swift package --package-path EarshotKit resolve && exit 0
+            echo "Try $try failed"
+          done
+          exit 1
       - run: make test
+        timeout-minutes: 15
       - run: brew install xcodegen
 
       - name: Import the signing certificate
@@ -63,4 +72,4 @@ jobs:
           } > build/release/body.md
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Earshot ${GITHUB_REF_NAME#v}" \
             --notes-file build/release/body.md \
-            build/release/Earshot.zip build/release/appcast.xml build/release/SHA256SUMS
+            build/release/Earshot.dmg build/release/Earshot.zip build/release/appcast.xml build/release/SHA256SUMS

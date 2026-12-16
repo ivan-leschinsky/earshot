@@ -2,8 +2,8 @@
 
 **Question.** Without a Developer ID the app can't be notarized. How can people still install it easily and get updates?
 
-**Decision.** Sparkle 2. A tag `vX.Y.Z` makes GitHub Actions build the app and publish a release with `Earshot.zip` and
-`appcast.xml`. The app reads `https://earshot.vano.dev/appcast.xml`, and the site redirects it, like its download button,
+**Decision.** Sparkle 2. A tag `vX.Y.Z` makes GitHub Actions build the app and publish a release with `Earshot.dmg`,
+`Earshot.zip` and `appcast.xml`. The app reads `https://earshot.vano.dev/appcast.xml`, and the site redirects it, like its download button,
 to the files of the latest release. A new version therefore needs no change to the site.
 
 - **Trust.** Sparkle accepts an update only with a valid EdDSA signature. The public key is in
@@ -14,7 +14,9 @@ to the files of the latest release. A new version therefore needs no change to t
 - **The owner decides when.** The check runs once a day, can be turned off, and only adds "Update to X…" to the menu.
   Earshot restarts after a click, never in the middle of a call by itself.
 - **Local builds don't update.** Only packaging adds the feed, so a build from source is never replaced.
-- **The first install** needs one confirmation in System Settings → Privacy & Security ("Open Anyway"). Updates don't.
+- **The first install** comes as a disk image with the app next to Applications: run from Downloads or from the image, the
+  app could not update itself. It needs one confirmation in System Settings → Privacy & Security ("Open Anyway"), the same
+  as from a zip. Updates use the zip and need no confirmation.
 
 **Rejected.**
 - *Ad-hoc signatures.* Every update would ask for the permissions again.

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds Earshot.zip and its Sparkle feed, appcast.xml, for the release tag vX.Y.Z into build/release (ADR-0019).
+# Builds Earshot.dmg for people, Earshot.zip and appcast.xml for updates, for the release tag vX.Y.Z, into build/release
+# (ADR-0019).
 #
 #   EARSHOT_RELEASE_KEYCHAIN  keychain with the "Earshot Release Signing" certificate
 #   SPARKLE_ED_PRIVATE_KEY    EdDSA private key; installed copies accept only updates signed with it
@@ -45,7 +46,15 @@ codesign --verify --deep --strict "$APP"
 [ "$(lipo -archs "$APP/Contents/MacOS/Earshot")" = arm64 ]
 
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/Earshot.zip"
-(cd "$OUT" && shasum -a 256 Earshot.zip > SHA256SUMS)
+
+# The first install: a window with the app next to Applications. DS_Store holds the positions of the two icons.
+mkdir "$OUT/dmg"
+ditto "$APP" "$OUT/dmg/Earshot.app"
+ln -s /Applications "$OUT/dmg/Applications"
+cp scripts/dmg-DS_Store "$OUT/dmg/.DS_Store"
+hdiutil create -quiet -volname Earshot -srcfolder "$OUT/dmg" -fs HFS+ -format ULFO "$OUT/Earshot.dmg"
+rm -rf "$OUT/dmg"
+(cd "$OUT" && shasum -a 256 Earshot.dmg Earshot.zip > SHA256SUMS)
 
 # The tag's message is the release notes. ("]]>" would end the CDATA early.)
 git tag -l --format='%(contents:body)' "$TAG" | sed 's/]]>//g' > "$OUT/notes.md"
