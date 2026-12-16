@@ -10,7 +10,7 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
     case parakeetRedux = "parakeet-redux"
     case cohereNano = "cohere-transcribe-2.0-nano"
 
-    public static let `default` = SpeechModel.parakeetV3
+    public static let `default` = SpeechModel.gigaAMMultilingual
 
     public var id: String { rawValue }
 

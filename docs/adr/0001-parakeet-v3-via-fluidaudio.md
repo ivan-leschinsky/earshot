@@ -1,5 +1,7 @@
 # Speech recognition: Parakeet TDT v3 through FluidAudio
 
+Since ADR-0020 the default model is GigaAM Multilingual v2; Parakeet stays in the catalogue.
+
 **Question.** Which local engine turns speech into text when the language is Russian or English, it runs in the
 background all day, and it must not load the Mac noticeably?
 

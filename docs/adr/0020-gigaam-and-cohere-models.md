@@ -5,8 +5,9 @@ Extends ADR-0001 and ADR-0002.
 **Question.** Parakeet often writes nonsense for real Russian conversations in a room. Which newer local models are worth
 offering, and how do they run?
 
-**Decision.** Three more models in the catalogue. Parakeet v3 stays the default.
-- **GigaAM Multilingual v2** (794 MB, MIT): the best choice for Russian mixed with English.
+**Decision.** Three more models in the catalogue.
+- **GigaAM Multilingual v2** (794 MB, MIT): the new default, the best choice for Russian mixed with English. A model
+  already chosen in settings stays.
 - **GigaAM v4** (484 MB, MIT): Russian and English, lighter and twice as fast, but misses quiet speech more often.
 - **Cohere Transcribe 2.0 Nano** (586 MB, Apache 2.0): English and 13 more languages, no Russian; the UI says so. On
   Russian speech it writes words that look Polish. It runs through FluidAudio.

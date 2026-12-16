@@ -1,11 +1,11 @@
 # The model catalogue and where models are stored
 
-The catalogue was extended in ADR-0020.
+ADR-0020 extended the catalogue and changed the default.
 
 **Question.** Which speech models to offer, and where to keep the downloaded ones?
 
 **Decision.** Three options, v3 by default:
-- **Parakeet v3** (470 MB): the balanced default.
+- **Parakeet v3** (470 MB): the balanced choice.
 - **Parakeet Ultra** (613 MB): a fine-tuned v3, more accurate in every language at the same speed.
 - **Parakeet Redux** (213 MB): saves disk space, but bypasses the Neural Engine and holds ~2.6 GB of memory. The UI
   says so.
