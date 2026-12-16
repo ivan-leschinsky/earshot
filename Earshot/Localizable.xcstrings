@@ -1183,12 +1183,12 @@
         }
       }
     },
-    "Preparing %@ for the Neural Engine…" : {
+    "Preparing %@…" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Готовлю %@ для Neural Engine…"
+            "value" : "Готовлю %@…"
           }
         }
       }

@@ -1,5 +1,7 @@
 # The model catalogue and where models are stored
 
+The catalogue was extended in ADR-0020.
+
 **Question.** Which speech models to offer, and where to keep the downloaded ones?
 
 **Decision.** Three options, v3 by default:

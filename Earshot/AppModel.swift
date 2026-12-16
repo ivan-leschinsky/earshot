@@ -369,7 +369,7 @@ final class AppModel {
         guard case .loading = engine else { return }
         switch phase {
         case .downloading(let fraction): engine = .loading(String(localized: "Downloading \(model.title)…"), progress: fraction)
-        case .compiling: engine = .loading(String(localized: "Preparing \(model.title) for the Neural Engine…"), progress: nil)
+        case .compiling: engine = .loading(String(localized: "Preparing \(model.title)…"), progress: nil)
         }
     }
 

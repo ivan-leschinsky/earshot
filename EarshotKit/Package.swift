@@ -10,7 +10,7 @@ let package = Package(
         .executable(name: "earshot-cli", targets: ["earshot-cli"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.3"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
     ],
     targets: [
         .target(name: "EarshotKit", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")],

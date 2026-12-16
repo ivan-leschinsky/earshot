@@ -16,3 +16,9 @@
 "The endpoint %@ has no models" = "На эндпоинте %@ нет ни одной модели";
 "The assistant answered with an error: HTTP %lld" = "Ассистент ответил ошибкой HTTP %lld";
 "The assistant answered with an error" = "Ассистент ответил ошибкой";
+"Best for Russian mixed with English, 21 languages. Runs on the CPU, ~100 MB of memory." = "Лучше всего для русского вперемешку с английским, 21 язык. Работает на CPU, ~100 МБ памяти.";
+"Russian and English. Lighter and twice as fast as Multilingual, but misses quiet speech more often." = "Русский и английский. Легче и вдвое быстрее Multilingual, но чаще пропускает тихую речь.";
+"Does not support Russian. English and 13 more languages, Neural Engine." = "Не поддерживает русский язык. Английский и ещё 13 языков, Neural Engine.";
+"Could not download %@" = "Не удалось скачать %@";
+"%@ was damaged during the download, try again" = "Файл %@ повредился при скачивании, попробуйте ещё раз";
+"Unknown model format: %@" = "Неизвестный формат модели: %@";

@@ -10,7 +10,8 @@ workday", "which tasks came up".
 
 ![The transcript of a day](docs/overview/img/feed.png)
 
-- **Local.** Speech is recognized on the Neural Engine (Parakeet TDT v3 through FluidAudio). Sound never leaves the Mac,
+- **Local.** Speech is recognized on the Mac: by Parakeet TDT v3 by default, or by GigaAM (best for Russian) or
+  Cohere Transcribe (no Russian) from settings. Sound never leaves the Mac,
   and by default it is not saved: only text goes to disk. The network is used to download models from Hugging Face, to
   check for updates, and to reach the assistant at the endpoint you choose. By default that is Ollama on the same Mac.
 - **Light.** The speech model runs only on stretches with speech (Silero VAD). Earshot takes about 120 MB of memory, and

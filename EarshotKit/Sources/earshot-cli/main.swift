@@ -6,7 +6,7 @@ import Foundation
 
 let usage = """
     usage:
-      earshot-cli transcribe [--model parakeet-v3|parakeet-ultra|parakeet-redux] [--store] <audio>...
+      earshot-cli transcribe [--model <name from "models">] [--store] <audio>...
           Runs files through VAD + recognition like live audio. --store appends utterances to today's transcript.
       earshot-cli models
           Lists speech models and whether they are downloaded.
@@ -37,7 +37,7 @@ switch args.first {
 case "models":
     for model in SpeechModel.allCases {
         let state = model.isDownloaded() ? "downloaded, \(model.sizeOnDisk() / 1_000_000) MB" : "not downloaded"
-        print("\(model.rawValue.padding(toLength: 16, withPad: " ", startingAt: 0)) \(state)  \(model.directory().path)")
+        print("\(model.rawValue.padding(toLength: 28, withPad: " ", startingAt: 0)) \(state)  \(model.directory().path)")
     }
 
 case "transcribe":

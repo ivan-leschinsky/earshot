@@ -48,7 +48,7 @@ the owner. The typed one wins.
 ## Models
 
 **Speech model**:
-A local model that turns a phrase into text (Parakeet). Downloaded to and kept on the Mac.
+A local model that turns a phrase into text (Parakeet, GigaAM, Cohere Transcribe). Downloaded to and kept on the Mac.
 _Avoid_: ASR, engine, voice model
 
 **Assistant**:
